@@ -1,0 +1,80 @@
+name: secaudit
+x-dojo: &dojo
+  image: defectdojo/defectdojo-django:3.6.200@sha256:1bc43c5dde4f12cce684d727803ac454acf4e51e018d80777cf2715cd820dd89
+  networks: [storage]
+  volumes: [media:/app/media]
+  environment: &settings
+    DD_DATABASE_URL: postgresql://defectdojo:${DB_PASSWORD:?required}@postgres:5432/defectdojo
+    DD_CELERY_BROKER_URL: redis://valkey:6379/0
+    DD_CACHE_URL: redis://valkey:6379/1
+    DD_SECRET_KEY: ${DJANGO_KEY:?required}
+    DD_CREDENTIAL_AES_256_KEY: ${AES_KEY:?required}
+    DD_ALLOWED_HOSTS: 127.0.0.1,nginx
+  depends_on:
+    initializer: {condition: service_completed_successfully}
+    valkey: {condition: service_started}
+
+services:
+  postgres:
+    image: postgres:18.6-alpine@sha256:9ba53c7d41ea093baf5c1ba635ba5434c4f979880527d49bb7d9237d3193085b
+    networks: [storage]
+    environment:
+      POSTGRES_DB: defectdojo
+      POSTGRES_USER: defectdojo
+      POSTGRES_PASSWORD: ${DB_PASSWORD:?required}
+      PGDATA: /var/lib/postgresql/data
+    volumes: [db:/var/lib/postgresql/data]
+  valkey:
+    image: valkey/valkey:9.1.2-alpine@sha256:48332870af354a799964c0012ae1194a0bf2bf894eb508f945810596dc2d8d11
+    networks: [storage]
+    volumes: [cache:/data]
+  initializer:
+    <<: *dojo
+    depends_on: [postgres, valkey]
+    environment:
+      <<: *settings
+      DD_INITIALIZE: "true"
+      DD_ADMIN_USER: admin
+      DD_ADMIN_MAIL: admin@defectdojo.local
+      DD_ADMIN_FIRST_NAME: Local
+      DD_ADMIN_LAST_NAME: Owner
+      DD_ADMIN_PASSWORD: ${ADMIN_PASSWORD:?required}
+    entrypoint: [/wait-for-it.sh, "postgres:5432", "--", /entrypoint-initializer.sh]
+  uwsgi:
+    <<: *dojo
+    entrypoint: [/entrypoint-uwsgi.sh]
+  celeryworker:
+    <<: *dojo
+    entrypoint: [/entrypoint-celery-worker.sh]
+  celerybeat:
+    <<: *dojo
+    entrypoint: [/entrypoint-celery-beat.sh]
+  nginx:
+    image: defectdojo/defectdojo-nginx:3.6.200@sha256:9d86cda445362e82030e24e89cac3c78f15c334d06eac7331fbd72b086676bbe
+    networks: [api, storage]
+    depends_on: [uwsgi]
+    environment: {DD_UWSGI_HOST: uwsgi, DD_UWSGI_PORT: "3031"}
+    ports: ["127.0.0.1:8080:8080"]
+    volumes: [media:/usr/share/nginx/html/media]
+  app:
+    build: .
+    networks: [api]
+    ports: ["127.0.0.1:8090:8090"]
+    depends_on: [nginx]
+    volumes: [settings:/data]
+    secrets: [session, password, token]
+    read_only: true
+    cap_drop: [ALL]
+    security_opt: [no-new-privileges:true]
+networks:
+  storage: {internal: true}
+  api: {internal: true}
+volumes:
+  settings: {}
+  db: {}
+  cache: {}
+  media: {}
+secrets:
+  session: {file: "${PRIVATE_DIR:?required}/session"}
+  password: {file: "${PRIVATE_DIR:?required}/password"}
+  token: {file: "${PRIVATE_DIR:?required}/token"}

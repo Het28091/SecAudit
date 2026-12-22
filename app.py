@@ -1,0 +1,157 @@
+import hashlib
+import json
+import sqlite3
+from contextlib import closing
+from pathlib import Path
+
+from flask import Flask, abort, g, request, session
+from werkzeug.security import check_password_hash
+
+from dojo import Dojo, DojoError
+from policy import Scope, sanitize
+
+
+def create_app(database, key, password_hash, dojo):
+    app = Flask(__name__)
+    app.config.update(SECRET_KEY=key, TRUSTED_HOSTS=["127.0.0.1"],
+                      SESSION_COOKIE_NAME="secaudit_session", SESSION_COOKIE_SAMESITE="Strict",
+                      PERMANENT_SESSION_LIFETIME=1800, MAX_CONTENT_LENGTH=2_000_000)
+    with closing(sqlite3.connect(database)) as db:
+        db.executescript("""
+        CREATE TABLE IF NOT EXISTS projects(
+            id INTEGER PRIMARY KEY, name TEXT UNIQUE, engagement INTEGER UNIQUE, policy TEXT);
+        CREATE TABLE IF NOT EXISTS uploads(
+            id INTEGER PRIMARY KEY, project INTEGER, sha256 TEXT, metadata TEXT,
+            created TEXT DEFAULT CURRENT_TIMESTAMP, state TEXT, test INTEGER,
+            UNIQUE(project, sha256));
+        """)
+
+    @app.before_request
+    def protect():
+        if request.host != "127.0.0.1:8090":
+            abort(400)
+        if request.method != "GET":
+            if (request.headers.get("Origin") != "http://127.0.0.1:8090"
+                    or request.headers.get("X-SecAudit") != "1"):
+                abort(403)
+        if request.endpoint != "login" and not session.get("owner"):
+            abort(401)
+        g.db = sqlite3.connect(database)
+        g.db.row_factory = sqlite3.Row
+
+    @app.teardown_request
+    def close(error):
+        if "db" in g:
+            g.db.close()
+
+    @app.after_request
+    def secure(response):
+        response.headers.update({"Cache-Control": "no-store", "X-Content-Type-Options": "nosniff",
+                                 "Content-Security-Policy": "default-src 'none'; frame-ancestors 'none'"})
+        return response
+
+    @app.errorhandler(ValueError)
+    def invalid(error):
+        return {"error": "Invalid input or unsupported report"}, 400
+
+    @app.errorhandler(sqlite3.IntegrityError)
+    def duplicate(error):
+        return {"error": "Duplicate name, engagement or upload"}, 409
+
+    @app.errorhandler(DojoError)
+    def unavailable(error):
+        return {"error": "DefectDojo read failed. Check the upload record."}, 502
+
+    @app.post("/login")
+    def login():
+        session.clear()
+        body = request.get_json()
+        password = body.get("password") if isinstance(body, dict) else None
+        if not isinstance(password, str) or not check_password_hash(password_hash, password):
+            abort(401)
+        session.permanent = True
+        session["owner"] = True
+        return {"authenticated": True}
+
+    @app.post("/logout")
+    def logout():
+        session.clear()
+        return "", 204
+
+    @app.get("/projects")
+    def projects():
+        return {"projects": [dict(row) for row in g.db.execute("SELECT * FROM projects")]}
+
+    @app.post("/projects")
+    def project():
+        body = request.get_json()
+        if not isinstance(body, dict):
+            raise ValueError
+        name, engagement = body.get("name"), body.get("engagement")
+        if (not isinstance(name, str) or not 1 <= len(name.strip()) <= 80
+                or not name.isprintable() or "<" in name or ">" in name
+                or type(engagement) is not int or not 0 < engagement < 2**31):
+            raise ValueError
+        policy = dict(allow=body.get("allow"), exclude=body.get("exclude", []))
+        Scope(**policy)
+        with g.db:
+            cursor = g.db.execute("INSERT INTO projects(name,engagement,policy) VALUES(?,?,?)",
+                                  (name.strip(), engagement, json.dumps(policy)))
+        return {"id": cursor.lastrowid}, 201
+
+    @app.get("/uploads")
+    def history():
+        return {"uploads": [dict(row) for row in g.db.execute("SELECT * FROM uploads")]}
+
+    @app.post("/projects/<int:pid>/uploads")
+    def upload(pid):
+        if request.mimetype != "application/xml":
+            abort(415)
+        row = g.db.execute("SELECT * FROM projects WHERE id=?", (pid,)).fetchone()
+        if not row:
+            abort(404)
+        raw = request.get_data(cache=False)
+        xml, info = sanitize(raw, Scope(**json.loads(row["policy"])))
+        digest = hashlib.sha256(raw).hexdigest()
+        del raw
+        state = "Pending" if info["accepted"] else "Rejected"
+        with g.db:
+            uid = g.db.execute(
+                "INSERT INTO uploads(project,sha256,metadata,state) VALUES(?,?,?,?)",
+                (pid, digest, json.dumps(info), state)).lastrowid
+        if state == "Rejected":
+            return {"id": uid, **info}, 422
+        try:
+            test = dojo.send(row["engagement"], xml)
+        except DojoError:
+            with g.db:
+                g.db.execute("UPDATE uploads SET state='Unconfirmed' WHERE id=?", (uid,))
+            return {"id": uid, "error": "Import unconfirmed. Reconcile in DefectDojo."}, 502
+        with g.db:
+            g.db.execute("UPDATE uploads SET state='Imported',test=? WHERE id=?", (test, uid))
+        return {"id": uid, **info, **read(uid)}, 201
+
+    @app.get("/uploads/<int:uid>")
+    def read(uid):
+        row = g.db.execute("""SELECT test,engagement FROM uploads
+            JOIN projects ON project=projects.id WHERE uploads.id=?""", (uid,)).fetchone()
+        if not row or not row["test"]:
+            abort(404)
+        return {"test": row["test"], "coverage": "Unknown",
+                **dojo.read(row["test"], row["engagement"])}
+
+    return app
+
+
+if __name__ == "__main__":
+    from waitress import serve
+
+    def secret(name):
+        value = Path("/run/secrets", name).read_text().strip()
+        if not value:
+            raise RuntimeError("Missing configuration")
+        return value
+
+    serve(create_app("/data/settings.db", secret("session"), secret("password"),
+                     Dojo(secret("token"))), host="0.0.0.0", port=8090,
+          max_request_body_size=2_000_001, inbuf_overflow=2_100_000)

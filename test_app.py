@@ -1,0 +1,205 @@
+import ipaddress
+import json
+import tempfile
+import threading
+import unittest
+from http.server import BaseHTTPRequestHandler, HTTPServer
+from pathlib import Path
+
+from werkzeug.security import generate_password_hash
+
+from app import create_app
+from dojo import Dojo
+from policy import Scope, domain, sanitize
+
+BASE = "http://127.0.0.1:8090"
+HEADERS = {"Origin": BASE, "X-SecAudit": "1"}
+PROJECT = dict(name="Example", engagement=9, allow=["192.0.2.0/24", "*.example.test"],
+               exclude=["192.0.2.8", "private.example.test"])
+XML = b"""<nmaprun scanner="nmap" start="1700000000" version="7.95" args="SECRET">
+<host><address addrtype="ipv4" addr="192.0.2.1"/>
+<hostnames><hostname name="web.example.test"/></hostnames>
+<ports><port protocol="tcp" portid="443"><state state="open"/>
+<script output="SECRET"/><service product="SECRET"/></port></ports></host>
+<host><address addrtype="ipv4" addr="192.0.2.8"/></host></nmaprun>"""
+
+
+class PolicyTests(unittest.TestCase):
+    def test_single_label(self):
+        scope = Scope(["*.example.test"], [])
+        self.assertIsNone(scope.reason([domain("WEB.Example.TEST.")]))
+        for name in ["example.test", "a.b.example.test", "webexample.test", "web.example.test.evil"]:
+            self.assertTrue(scope.reason([domain(name)]))
+
+    def test_invalid_rules(self):
+        for value in ["*.test", "exаmple.test", "xn--abc.test", "https://example.test",
+                      "abc..test", "*example.test", "192.0.2.3/24", "1.2.3.4%a"]:
+            with self.assertRaises(ValueError):
+                Scope([value], [])
+
+    def test_ipv6(self):
+        scope = Scope(["2001:db8::/32"], ["2001:db8::1"])
+        self.assertIsNone(scope.reason([ipaddress.ip_address("2001:db8::2")]))
+        self.assertTrue(scope.reason([ipaddress.ip_address("2001:db8::1")]))
+
+    def test_mixed_identity(self):
+        for name in [b"private.example.test", b"other.test"]:
+            _, meta = sanitize(XML.replace(b"web.example.test", name),
+                               Scope(PROJECT["allow"], PROJECT["exclude"]))
+            self.assertEqual(meta["accepted"], 0)
+
+
+class Stub(BaseHTTPRequestHandler):
+    def log_message(self, *args):
+        pass
+
+    def handle_request(self):
+        data = self.rfile.read(int(self.headers.get("Content-Length", "0")))
+        self.server.calls.append((self.path, data, self.headers.get("Authorization")))
+        status, payload = self.server.replies.pop(0)
+        self.send_response(status)
+        if status == 302:
+            self.send_header("Location", "/forbidden")
+        self.end_headers()
+        self.wfile.write(json.dumps(payload).encode())
+
+    do_POST = do_GET = handle_request
+
+
+class ApiTests(unittest.TestCase):
+    @classmethod
+    def setUpClass(cls):
+        cls.server = HTTPServer(("127.0.0.1", 0), Stub)
+        threading.Thread(target=cls.server.serve_forever, daemon=True).start()
+        cls.hashed = generate_password_hash("test-only")
+
+    @classmethod
+    def tearDownClass(cls):
+        cls.server.shutdown()
+        cls.server.server_close()
+
+    def setUp(self):
+        self.server.calls = []
+        self.server.replies = [(201, {"test_id": 7}), (200, {"id": 7, "engagement": 9}),
+                               (200, {"count": 1, "results": [
+                                   {"test": 7, "id": 3, "severity": "Low", "title": "SECRET"}]})]
+        tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(tmp.cleanup)
+        self.db = Path(tmp.name) / "test.db"
+        dojo = Dojo("fake", f"http://127.0.0.1:{self.server.server_port}")
+        app = create_app(self.db, "test-key", self.hashed, dojo)
+        app.testing = True
+        self.client = app.test_client()
+
+    def post(self, path, **kwargs):
+        return self.client.post(path, headers=HEADERS, base_url=BASE, **kwargs)
+
+    def get(self, path):
+        return self.client.get(path, base_url=BASE)
+
+    def setup_project(self):
+        self.assertEqual(self.post("/login", json={"password": "test-only"}).status_code, 200)
+        self.assertEqual(self.post("/projects", json=PROJECT).status_code, 201)
+
+    def upload(self, xml=XML):
+        return self.post("/projects/1/uploads", data=xml, content_type="application/xml")
+
+    def test_login_logout(self):
+        self.assertEqual(self.get("/projects").status_code, 401)
+        self.assertEqual(self.post("/login", json={"password": "wrong"}).status_code, 401)
+        self.setup_project()
+        self.assertEqual(len(self.get("/projects").json["projects"]), 1)
+        self.post("/logout")
+        self.assertEqual(self.get("/uploads").status_code, 401)
+
+    def test_cross_origin(self):
+        for headers in [{}, dict(HEADERS, Origin="http://evil.test")]:
+            self.assertEqual(self.client.post("/login", headers=headers, base_url=BASE).status_code, 403)
+        self.assertEqual(self.client.get("/projects", base_url="http://evil.test").status_code, 400)
+
+    def test_unique_engagement(self):
+        self.setup_project()
+        self.assertEqual(self.post("/projects", json=dict(PROJECT, name="other")).status_code, 409)
+
+    def test_partial_readback(self):
+        self.setup_project()
+        result = self.upload()
+        self.assertEqual(result.status_code, 201)
+        self.assertEqual(result.json["accepted"], 1)
+        self.assertEqual(result.json["excluded"][0]["reason"], "Explicit exclusion")
+        self.assertEqual(result.json["findings"][0]["review"], "Needs review")
+        self.assertEqual(result.json["coverage"], "Unknown")
+        path, data, auth = self.server.calls[0]
+        self.assertEqual(path, "/api/v2/import-scan/")
+        self.assertEqual(auth, "Token fake")
+        self.assertIn(b'name="close_old_findings"\r\n\r\nfalse', data)
+        self.assertIn(b"192.0.2.1", data)
+        for value in [b"SECRET", b"192.0.2.8", b"web.example.test", b"<script"]:
+            self.assertNotIn(value, data)
+        self.assertNotIn(b"SECRET", result.data + self.db.read_bytes())
+        self.assertNotIn(b"Needs review", self.db.read_bytes())
+        self.assertEqual(self.upload().status_code, 409)
+        self.assertEqual(len(self.server.calls), 3)
+
+    def test_bad_xml(self):
+        self.setup_project()
+        for data in [b"", b"<nmaprun>", b"<!DOCTYPE x>" + XML,
+                     b'<!DOCTYPE x [<!ENTITY x SYSTEM "file:///x">]>' + XML,
+                     b"<x/>", b'<?xml version="1.0" encoding="invalid"?>' + XML]:
+            self.assertEqual(self.upload(data).status_code, 400)
+        self.assertEqual(self.upload(b"x"*2_000_001).status_code, 413)
+        self.assertFalse(self.server.calls)
+
+    def test_unsupported(self):
+        self.setup_project()
+        for value in [b"198.51.100.1", b"garbage"]:
+            self.assertEqual(self.upload(XML.replace(b"192.0.2.1", value)).status_code, 422)
+        self.assertEqual(self.upload(XML.replace(b"443", b"70000")).status_code, 422)
+        self.assertFalse(self.server.calls)
+
+    def test_redirect(self):
+        self.setup_project()
+        self.server.replies[0] = (302, {})
+        self.assertEqual(self.upload().status_code, 502)
+        self.assertEqual(len(self.server.calls), 1)
+        self.assertEqual(self.get("/uploads").json["uploads"][0]["state"], "Unconfirmed")
+
+    def test_wrong_engagement(self):
+        self.setup_project()
+        self.server.replies[1] = (200, {"id": 7, "engagement": 10})
+        self.assertEqual(self.upload().status_code, 502)
+        self.assertEqual(len(self.server.calls), 2)
+
+    def test_wrong_test(self):
+        self.setup_project()
+        self.server.replies[2][1]["results"][0]["test"] = 12
+        self.assertEqual(self.upload().status_code, 502)
+
+    def test_retry_read_only(self):
+        self.setup_project()
+        self.server.replies.insert(1, (503, {}))
+        self.assertEqual(self.upload().status_code, 502)
+        self.assertEqual(self.get("/uploads/1").json["total"], 1)
+        self.assertEqual(sum(bool(call[1]) for call in self.server.calls), 1)
+
+    def test_alternate_id(self):
+        self.setup_project()
+        self.server.replies[0] = (201, {"test": 7})
+        self.assertEqual(self.upload().json["test"], 7)
+
+
+class ConfigTests(unittest.TestCase):
+    def test_private_setup(self):
+        from unittest.mock import patch
+        from werkzeug.security import check_password_hash
+        from configure import initialize
+        with tempfile.TemporaryDirectory() as temp:
+            folder = Path(temp) / "private"
+            with patch("configure.getpass", return_value="temporary test only"):
+                initialize(folder)
+            hashed = (folder / "password").read_text()
+            self.assertNotIn("temporary test only", hashed)
+            self.assertTrue(check_password_hash(hashed, "temporary test only"))
+            self.assertFalse((folder / "token").read_text())
+            with self.assertRaises(SystemExit):
+                initialize(folder)

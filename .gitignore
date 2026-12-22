@@ -1,0 +1,10 @@
+.venv/
+.audit/
+__pycache__/
+*.db*
+.env*
+*.xml
+*.key
+*.pem
+private/
+*.secret

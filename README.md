@@ -1,0 +1,63 @@
+# SecAudit · Stage 1 foundation
+
+Single-owner, local management of existing reports. No target traffic, DNS lookups, AI or user interface. Coverage remains Unknown. An empty result proves nothing about safety.
+
+## Windows 11 trial (pending live verification)
+
+Use x86-64 Windows, [Docker Desktop with WSL 2](https://docs.docker.com/desktop/setup/install/windows-install/), Linux containers, Compose v5.8.1 and Python 3.14. Run from this directory in PowerShell. Check available RAM and disk on the Docker data drive before starting. The [upstream sizing guidance](https://docs.defectdojo.com/en/open_source/installation/running-in-production/) assumes a separate database for the 8 GB minimum. This stack includes PostgreSQL and Valkey. Check actual usage with docker stats and docker system df. Stop if the machine cannot handle it.
+
+~~~powershell
+wsl --list --verbose
+docker info
+docker compose version
+py -3.14 -m venv .venv
+.venv\Scripts\python -m pip install --no-deps -r requirements.txt
+.venv\Scripts\python -m pip check
+.venv\Scripts\python -m unittest -v
+py -3.14 -m venv .audit
+.audit\Scripts\python -m pip install pip-audit==2.10.1
+.audit\Scripts\pip-audit -r requirements.txt
+~~~
+
+Stop on any failed check. Run the following once in a private terminal. Keep the generated directory outside Git and cloud synchronization. Docker administrators can access container secrets and environment settings. Avoid sharing logs or expanded Compose output.
+
+~~~powershell
+.venv\Scripts\python configure.py init
+$config = "$HOME\.secaudit-private\dojo.env"
+docker compose --env-file $config config --quiet
+docker compose --env-file $config up -d nginx celeryworker celerybeat
+docker compose --env-file $config ps -a
+~~~
+
+Verify initializer exited successfully. Open http://127.0.0.1:8080 locally. Sign in as admin using ADMIN_PASSWORD from the private dojo.env file. Create a dedicated product and empty engagement for this project. Use a restricted account with permission to import and view its tests and findings. Obtain its API token locally and enter it at the hidden prompt. Never paste it in chat. The app fails to start without a token.
+
+~~~powershell
+.venv\Scripts\python configure.py token
+docker compose --env-file $config up -d --build app
+docker compose --env-file $config ps
+~~~
+
+Only ports 8080 and 8090 should be published on 127.0.0.1. The backend HTTP API is on 8090. Do not run app.py directly outside its isolated container. Only the nginx service bridges the two internal networks. The API uses a signed, 30-minute owner session, strict SameSite cookies, exact Origin and a custom request header. Use distinct passwords for the two local services.
+
+## Acceptance
+
+This writes a real project and a real test. Use a fresh engagement and one owner-sanitized XML report with known expected records. Replace the example path, engagement number and documentation-only scope with the matching authorized values. Repeat --allow and --exclude as needed.
+
+~~~powershell
+.venv\Scripts\python acceptance.py "$HOME\sanitized.xml" --name Trial --engagement 9 --allow 192.0.2.0/24 --allow '*.example.test' --exclude 192.0.2.8
+docker stats --no-stream
+docker system df
+~~~
+
+Compare the returned test ID, expected count, fields and exclusions with the same test in DefectDojo. Check that no old finding closed. Record commit, runtime, resource use and sanitized counts. On failure inspect authenticated GET /uploads and the engagement before any retry. Pending or Unconfirmed may mean the server accepted the import. GET /uploads/{id} retries readback alone. Duplicate project/hash pairs and engagement reuse are blocked. Manual reconciliation is required for ambiguous failures. Stop with docker compose --env-file $config down and preserve volumes.
+
+On Linux x86-64 use the same Compose file, python3.14 and the bin directory of each virtual environment. Use $HOME/.secaudit-private/dojo.env. Linux runtime verification is pending.
+
+## Scope and format limits
+
+* An exact name matches itself. A leading wildcard matches exactly one label, excluding the apex and deeper names. ASCII names are case-insensitive. Unicode and IDNA labels are rejected. Every listed name and IP must independently match an allow rule. Exclusions override all allows.
+* POST /projects accepts name, engagement, allow and exclude. POST /projects/{id}/uploads takes raw application/xml up to 2,000,000 bytes and 1,000 hosts. See acceptance.py for the login and header contract. Use non-sensitive project names.
+* The [pinned parser](https://github.com/DefectDojo/django-DefectDojo/blob/3.6.200/dojo/tools/nmap/parser.py) expects IPv4. Stage 1 accepts a numeric start time, one IPv4 per host and open TCP/UDP records. DTDs (including ordinary DOCTYPE declarations) and entities are rejected. Service text, hostnames, scripts, arguments and banners never enter the rebuilt XML. IPv6 rules are supported in policy only. Exclusions include record number, reason and where valid the excluded IP in local metadata.
+* DefectDojo owns findings. SQLite holds project rules, engagement mapping, upload hash, timing, import state, test ID and rejection metadata. The first 50 findings return IDs, severity and Needs review only. Check truncated and total. No automatic closure is requested. No status or coverage conclusions are inferred.
+
+See [verification](VERIFICATION.md) for outstanding work.
