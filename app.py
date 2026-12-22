@@ -1,4 +1,4 @@
-import hashlib
+import hmac
 import json
 import sqlite3
 import socket
@@ -11,7 +11,7 @@ from werkzeug.security import check_password_hash
 
 from dojo import Dojo, DojoError
 from policy import Scope
-from reports import TYPES, prepare
+from reports import TYPES, fingerprint, prepare
 
 
 def outbound_policy(addresses):
@@ -27,7 +27,9 @@ def outbound_policy(addresses):
     return guard
 
 
-def create_app(database, key, password_hash, dojo):
+def create_app(database, key, password_hash, dojo, fingerprint_key):
+    if not isinstance(fingerprint_key, bytes) or len(fingerprint_key) != 32:
+        raise ValueError("Expected a 32-byte local fingerprint key")
     app = Flask(__name__)
     app.config.update(SECRET_KEY=key, TRUSTED_HOSTS=["127.0.0.1"],
                       SESSION_COOKIE_NAME="secaudit_session", SESSION_COOKIE_SAMESITE="Strict",
@@ -41,6 +43,17 @@ def create_app(database, key, password_hash, dojo):
             created TEXT DEFAULT CURRENT_TIMESTAMP, state TEXT, test INTEGER,
             UNIQUE(project, sha256));
         """)
+        with db:
+            db.execute("CREATE TABLE IF NOT EXISTS local_keys(id INTEGER PRIMARY KEY, check_tag TEXT)")
+            tag = fingerprint(fingerprint_key, "key-check", b"v1")
+            db.execute("INSERT OR IGNORE INTO local_keys VALUES(1,?)", (tag,))
+            if not hmac.compare_digest(tag, db.execute(
+                    "SELECT check_tag FROM local_keys WHERE id=1").fetchone()[0]):
+                raise RuntimeError("Restore the original fingerprint key")
+            # Retire legacy unkeyed upload identifiers without reading reports.
+            for uid, digest in db.execute("SELECT id,sha256 FROM uploads WHERE length(sha256)=64").fetchall():
+                db.execute("UPDATE uploads SET sha256=? WHERE id=?", (
+                    "legacy:" + fingerprint(fingerprint_key, "legacy", digest.encode()), uid))
 
     @app.before_request
     def protect():
@@ -123,15 +136,17 @@ def create_app(database, key, password_hash, dojo):
     @app.post("/projects/<int:pid>/uploads/<int:source>/reimport")
     def upload(pid, source=None):
         kind = request.headers.get("X-SecAudit-Format", "nmap")
-        if kind == "zap-json":
-            return {"error": "DefectDojo requires ZAP XML. JSON is unsupported."}, 415
+        zap_help = {"error": "ZAP XML only. In ZAP choose Report > Generate Report, select "
+                    "Traditional XML Report, generate it and upload the .xml file."}
+        if kind == "zap-json" or (kind == "zap-xml" and request.is_json):
+            return zap_help, 415
         if kind not in TYPES and kind not in ("subfinder-txt", "subfinder-jsonl"):
             abort(415)
         xml_format = kind in ("nmap", "zap-xml")
         mime = "application/xml" if xml_format else "application/json"
         if kind == "subfinder-txt":
             mime = "text/plain"
-        if request.mimetype != mime or (source is not None and kind != "nmap"):
+        if request.mimetype != mime or (source is not None and kind not in ("nmap", "gitleaks")):
             abort(415)
         row = g.db.execute("SELECT * FROM projects WHERE id=?", (pid,)).fetchone()
         if not row:
@@ -139,18 +154,30 @@ def create_app(database, key, password_hash, dojo):
         previous = None
         if source is not None:
             original = g.db.execute(
-                "SELECT test,metadata FROM uploads WHERE id=? AND project=? AND state='Imported'",
+                "SELECT test,metadata,sha256 FROM uploads WHERE id=? AND project=? AND state='Imported'",
                 (source, pid)).fetchone()
             if (not original or not original["test"]
-                    or json.loads(original["metadata"])["tool"] != "Nmap"):
+                    or json.loads(original["metadata"])["tool"].lower() != kind):
                 abort(404)
+            if kind == "gitleaks" and not original["sha256"].startswith("v1:"):
+                return {"error": "Legacy Gitleaks identity. Start a fresh keyed baseline."}, 409
             previous = original["test"]
         raw = request.get_data(cache=False)
-        payload, info = prepare(kind, raw, Scope(**json.loads(row["policy"])))
+        if kind == "zap-xml" and raw.lstrip().startswith((b"{", b"[")):
+            return zap_help, 415
+        project_key = hmac.digest(fingerprint_key, f"project:{pid}".encode(), "sha256")
+        payload, info = prepare(kind, raw, Scope(**json.loads(row["policy"])), project_key)
         if source is not None:
             info["reimport_of"] = source
-        digest = hashlib.sha256(raw).hexdigest()
+        digest = "v1:" + fingerprint(project_key, "upload:" + kind, raw)
         del raw
+        if kind == "gitleaks":
+            existing = g.db.execute(
+                "SELECT id,test,state FROM uploads WHERE project=? AND sha256=?",
+                (pid, digest)).fetchone()
+            if (existing and existing["state"] == "Imported"
+                    and (previous is None or previous == existing["test"])):
+                return {"id": existing["id"], "reused": True, **read(existing["id"])}
         state = "Pending" if info["accepted"] else "Rejected"
         if payload is None:
             state = "Inventory"
@@ -200,7 +227,8 @@ if __name__ == "__main__":
     allowed = frozenset(row[4] for row in socket.getaddrinfo(
         "nginx", 8080, type=socket.SOCK_STREAM))
     server = create_server(create_app("/data/settings.db", secret("session"), secret("password"),
-                     Dojo(secret("token"))), host="0.0.0.0", port=8090,
+                     Dojo(secret("token")), bytes.fromhex(secret("fingerprint"))),
+          host="0.0.0.0", port=8090,
           max_request_body_size=2_000_001, inbuf_overflow=2_100_000)
     sys.addaudithook(outbound_policy(allowed))
     server.run()

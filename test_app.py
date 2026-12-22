@@ -112,7 +112,7 @@ class ApiTests(unittest.TestCase):
         self.addCleanup(tmp.cleanup)
         self.db = Path(tmp.name) / "test.db"
         dojo = Dojo("fake", f"http://127.0.0.1:{self.server.server_port}")
-        app = create_app(self.db, "test-key", self.hashed, dojo)
+        app = create_app(self.db, "test-key", self.hashed, dojo, bytes(32))
         app.testing = True
         self.client = app.test_client()
 
@@ -252,8 +252,59 @@ class ApiTests(unittest.TestCase):
                                     headers={**HEADERS, "X-SecAudit-Format": "zap-json"},
                                     json={"site": []})
         self.assertEqual(response.status_code, 415)
+        self.assertIn("Traditional XML Report", response.json["error"])
+        self.assertIn("Generate Report", response.json["error"])
+        disguised = self.client.post("/projects/1/uploads", base_url=BASE,
+                                     headers={**HEADERS, "X-SecAudit-Format": "zap-xml"},
+                                     data=b' {"site":[]}', content_type="application/xml")
+        self.assertEqual(disguised.status_code, 415)
+        self.assertIn("Traditional XML Report", disguised.json["error"])
         self.assertFalse(self.server.calls)
         self.assertEqual(self.get("/uploads").json["uploads"], [])
+
+    def test_legacy_migration(self):
+        import sqlite3
+        from contextlib import closing
+        self.setup_project()
+        with closing(sqlite3.connect(self.db)) as db, db:
+            db.execute("INSERT INTO uploads(project,sha256,metadata,state,test) VALUES(?,?,?,?,?)",
+                       (1, "a"*64, json.dumps({"tool": "gitleaks"}), "Imported", 7))
+        create_app(self.db, "test", self.hashed, None, bytes(32))
+        row = self.get("/uploads").json["uploads"][0]
+        self.assertTrue(row["sha256"].startswith("legacy:"))
+        self.assertNotIn("a"*64, row["sha256"])
+        result = self.client.post("/projects/1/uploads/1/reimport", base_url=BASE,
+                                  headers={**HEADERS, "X-SecAudit-Format": "gitleaks"}, json=[])
+        self.assertEqual(result.status_code, 409)
+        self.assertFalse(self.server.calls)
+
+    def test_gitleaks_replay_and_reimport(self):
+        import hashlib
+        import sqlite3
+        from contextlib import closing
+        self.setup_project()
+        entries = [dict(File="sample.env", RuleID="generic-api-key", StartLine=2,
+                        Secret="FAKE-ONLY-" + name) for name in ("one", "two")]
+        headers = {**HEADERS, "X-SecAudit-Format": "gitleaks"}
+        def send(rows, suffix=""):
+            return self.client.post("/projects/1/uploads" + suffix, base_url=BASE, headers=headers,
+                                    content_type="application/json", data=json.dumps(rows))
+        post, check, findings = self.server.replies
+        self.server.replies.extend([check, findings, check, post, check, findings])
+        self.assertEqual(send(entries).status_code, 201)
+        self.assertTrue(send(entries, "/1/reimport").json["reused"])
+        self.assertEqual(send(entries[::-1], "/1/reimport").status_code, 201)
+        writes = [(path, data) for path, data, _ in self.server.calls if data]
+        self.assertEqual([x[0] for x in writes], ["/api/v2/import-scan/", "/api/v2/reimport-scan/"])
+        self.assertIn(b'name="close_old_findings"\r\n\r\nfalse', writes[1][1])
+        evidence = self.db.read_bytes() + self.get("/uploads").data + b"".join(x[1] for x in writes)
+        for value in [x["Secret"] for x in entries] + [json.dumps(entries)]:
+            self.assertNotIn(value.encode(), evidence)
+            self.assertNotIn(hashlib.sha256(value.encode()).hexdigest().encode(), evidence)
+        with closing(sqlite3.connect(self.db)) as db:
+            self.assertEqual(db.execute("SELECT count(*) FROM uploads WHERE sha256 LIKE 'v1:%'").fetchone()[0], 2)
+        with self.assertRaises(RuntimeError):
+            create_app(self.db, "test", self.hashed, None, b"x"*32)
 
     def test_redirect(self):
         self.setup_project()
@@ -299,5 +350,6 @@ class ConfigTests(unittest.TestCase):
             self.assertNotIn("temporary test only", hashed)
             self.assertTrue(check_password_hash(hashed, "temporary test only"))
             self.assertFalse((folder / "token").read_text())
+            self.assertEqual(len(bytes.fromhex((folder / "fingerprint.key").read_text())), 32)
             with self.assertRaises(SystemExit):
                 initialize(folder)

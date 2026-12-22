@@ -81,7 +81,7 @@ services:
     ports: ["127.0.0.1:8090:8090"]
     depends_on: [nginx]
     volumes: [settings:/data]
-    secrets: [session, password, token]
+    secrets: [session, password, token, fingerprint]
     read_only: true
     cap_drop: [ALL]
     security_opt: [no-new-privileges:true]
@@ -97,6 +97,7 @@ volumes:
   cache: {}
   media: {}
 secrets:
+  fingerprint: {file: "${PRIVATE_DIR:?required}/fingerprint.key"}
   session: {file: "${PRIVATE_DIR:?required}/session"}
   password: {file: "${PRIVATE_DIR:?required}/password"}
   token: {file: "${PRIVATE_DIR:?required}/token"}
