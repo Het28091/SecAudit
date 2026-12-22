@@ -230,6 +230,31 @@ class ApiTests(unittest.TestCase):
         self.assertNotIn(marker.encode(), response.data + self.db.read_bytes())
         self.assertEqual(self.get("/uploads").json["uploads"], [])
 
+    def test_gitleaks_redacted_before_storage_and_send(self):
+        from test_reports import fake_leaks
+        self.setup_project()
+        marker = "FAKE_PRIVATE_CREDENTIAL"
+        headers = {**HEADERS, "X-SecAudit-Format": "gitleaks"}
+        with self.assertLogs(level="DEBUG") as captured:
+            response = self.client.post("/projects/1/uploads", base_url=BASE,
+                                        headers=headers, data=fake_leaks(3, marker),
+                                        content_type="application/json")
+        self.assertNotIn(marker, "\n".join(captured.output))
+        self.assertEqual(response.status_code, 201)
+        self.assertIn("warning", response.json)
+        sent = self.server.calls[0][1]
+        self.assertIn(b"[REDACTED]", sent)
+        self.assertNotIn(marker.encode(), sent + self.db.read_bytes() + response.data)
+
+    def test_zap_json_blocked_before_send(self):
+        self.setup_project()
+        response = self.client.post("/projects/1/uploads", base_url=BASE,
+                                    headers={**HEADERS, "X-SecAudit-Format": "zap-json"},
+                                    json={"site": []})
+        self.assertEqual(response.status_code, 415)
+        self.assertFalse(self.server.calls)
+        self.assertEqual(self.get("/uploads").json["uploads"], [])
+
     def test_redirect(self):
         self.setup_project()
         self.server.replies[0] = (302, {})

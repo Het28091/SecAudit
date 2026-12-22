@@ -10,7 +10,8 @@ from flask import Flask, abort, g, request, session
 from werkzeug.security import check_password_hash
 
 from dojo import Dojo, DojoError
-from policy import Scope, sanitize
+from policy import Scope
+from reports import TYPES, prepare
 
 
 def outbound_policy(addresses):
@@ -121,7 +122,16 @@ def create_app(database, key, password_hash, dojo):
     @app.post("/projects/<int:pid>/uploads")
     @app.post("/projects/<int:pid>/uploads/<int:source>/reimport")
     def upload(pid, source=None):
-        if request.mimetype != "application/xml":
+        kind = request.headers.get("X-SecAudit-Format", "nmap")
+        if kind == "zap-json":
+            return {"error": "DefectDojo requires ZAP XML. JSON is unsupported."}, 415
+        if kind not in TYPES and kind not in ("subfinder-txt", "subfinder-jsonl"):
+            abort(415)
+        xml_format = kind in ("nmap", "zap-xml")
+        mime = "application/xml" if xml_format else "application/json"
+        if kind == "subfinder-txt":
+            mime = "text/plain"
+        if request.mimetype != mime or (source is not None and kind != "nmap"):
             abort(415)
         row = g.db.execute("SELECT * FROM projects WHERE id=?", (pid,)).fetchone()
         if not row:
@@ -129,33 +139,42 @@ def create_app(database, key, password_hash, dojo):
         previous = None
         if source is not None:
             original = g.db.execute(
-                "SELECT test FROM uploads WHERE id=? AND project=? AND state='Imported'",
+                "SELECT test,metadata FROM uploads WHERE id=? AND project=? AND state='Imported'",
                 (source, pid)).fetchone()
-            if not original or not original["test"]:
+            if (not original or not original["test"]
+                    or json.loads(original["metadata"])["tool"] != "Nmap"):
                 abort(404)
             previous = original["test"]
         raw = request.get_data(cache=False)
-        xml, info = sanitize(raw, Scope(**json.loads(row["policy"])))
+        payload, info = prepare(kind, raw, Scope(**json.loads(row["policy"])))
         if source is not None:
             info["reimport_of"] = source
         digest = hashlib.sha256(raw).hexdigest()
         del raw
         state = "Pending" if info["accepted"] else "Rejected"
+        if payload is None:
+            state = "Inventory"
         with g.db:
             uid = g.db.execute(
                 "INSERT INTO uploads(project,sha256,metadata,state) VALUES(?,?,?,?)",
                 (pid, digest, json.dumps(info), state)).lastrowid
         if state == "Rejected":
             return {"id": uid, **info}, 422
+        if state == "Inventory":
+            return {"id": uid, "coverage": "Unknown", **info}, 201
         try:
-            test = dojo.send(row["engagement"], xml, previous)
+            test = dojo.send(row["engagement"], payload, previous, scan_type=TYPES[kind],
+                             extension="xml" if xml_format else "json")
         except DojoError:
             with g.db:
                 g.db.execute("UPDATE uploads SET state='Unconfirmed' WHERE id=?", (uid,))
             return {"id": uid, "error": "Import unconfirmed. Reconcile in DefectDojo."}, 502
         with g.db:
             g.db.execute("UPDATE uploads SET state='Imported',test=? WHERE id=?", (test, uid))
-        return {"id": uid, **info, **read(uid)}, 201
+        result = read(uid)
+        if kind != "nmap" and result["total"] != info["accepted"]:
+            result["warning"] = "Record count differs. Review grouping or missing findings."
+        return {"id": uid, **info, **result}, 201
 
     @app.get("/uploads/<int:uid>")
     def read(uid):

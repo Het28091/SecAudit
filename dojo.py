@@ -19,7 +19,7 @@ class Dojo:
                 client.trust_env = False
                 with client.request(method, self.origin + path, headers={
                     "Authorization": "Token " + self.token, "Accept": "application/json"
-                }, timeout=(3, 30), stream=True, allow_redirects=False, **kwargs) as response:
+                }, timeout=(3, 300 if method == "POST" else 30), stream=True, allow_redirects=False, **kwargs) as response:
                     if response.status_code not in (200, 201):
                         raise DojoError
                     data = bytearray()
@@ -34,7 +34,7 @@ class Dojo:
         except (requests.RequestException, ValueError, RecursionError) as exc:
             raise DojoError from exc
 
-    def send(self, engagement, xml, previous=None):
+    def send(self, engagement, payload, previous=None, *, scan_type="Nmap Scan", extension="xml"):
         destination = {"engagement": str(engagement)}
         endpoint = "import-scan/"
         if previous is not None:
@@ -42,11 +42,11 @@ class Dojo:
             destination = {"test": str(previous), "do_not_reactivate": "true"}
             endpoint = "reimport-scan/"
         result = self.request("POST", endpoint, data={
-            "scan_type": "Nmap Scan", **destination,
+            "scan_type": scan_type, **destination,
             "verified": "false", "active": "true", "close_old_findings": "false",
             "close_old_findings_asset_scope": "false",
             "close_old_findings_product_scope": "false", "auto_create_context": "false",
-        }, files={"file": ("report.xml", xml, "application/xml")})
+        }, files={"file": ("report." + extension, payload, "application/" + extension)})
         identifier = result.get("test_id", result.get("test"))
         if type(identifier) is not int or identifier <= 0:
             raise DojoError
