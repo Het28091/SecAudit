@@ -51,14 +51,14 @@ services:
     entrypoint: [/entrypoint-celery-beat.sh]
   nginx:
     image: defectdojo/defectdojo-nginx:3.6.200@sha256:9d86cda445362e82030e24e89cac3c78f15c334d06eac7331fbd72b086676bbe
-    networks: [api, storage]
+    networks: [frontend, storage]
     depends_on: [uwsgi]
     environment: {DD_UWSGI_HOST: uwsgi, DD_UWSGI_PORT: "3031"}
     ports: ["127.0.0.1:8080:8080"]
     volumes: [media:/usr/share/nginx/html/media]
   app:
     build: .
-    networks: [api]
+    networks: [frontend]
     ports: ["127.0.0.1:8090:8090"]
     depends_on: [nginx]
     volumes: [settings:/data]
@@ -68,7 +68,10 @@ services:
     security_opt: [no-new-privileges:true]
 networks:
   storage: {internal: true}
-  api: {internal: true}
+  frontend:
+    driver: bridge
+    driver_opts:
+      com.docker.network.bridge.enable_ip_masquerade: "false"
 volumes:
   settings: {}
   db: {}

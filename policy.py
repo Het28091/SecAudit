@@ -64,7 +64,13 @@ def clean_host(host, scope):
     if len(addresses) != 1 or addresses[0].get("addrtype") != "ipv4":
         raise ValueError
     addr = ip.IPv4Address(addresses[0].get("addr", ""))
-    names = [domain(n.get("name")) for n in host.findall("hostnames/hostname")]
+    names = []
+    for node in host.findall("hostnames/hostname"):
+        if (addr == ip.IPv4Address("127.0.0.1") and node.get("type") == "PTR"
+                and node.get("name") == "localhost"):
+            # This alias grants no access. The numeric address must pass policy.
+            continue
+        names.append(domain(node.get("name")))
     reason = scope.reason([addr, *names])
     if reason:
         return None, {"address": str(addr), "reason": reason}
@@ -91,6 +97,9 @@ def clean_host(host, scope):
 
 def sanitize(raw, scope):
     try:
+        # Only the literal, empty marker in the prolog. No external or internal subset.
+        raw = re.sub(rb'\A((?:<\?xml [^<>?]*\?>)?[ \r\n\t]*)<!DOCTYPE nmaprun>',
+                     rb'\1', raw, count=1)
         root = fromstring(raw, forbid_dtd=True)
         if root.tag != "nmaprun" or root.get("scanner") != "nmap":
             raise ValueError

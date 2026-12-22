@@ -25,6 +25,18 @@ XML = b"""<nmaprun scanner="nmap" start="1700000000" version="7.95" args="SECRET
 
 
 class PolicyTests(unittest.TestCase):
+    def test_loopback_report(self):
+        raw = (b'<?xml version="1.0"?>\n<!DOCTYPE nmaprun>\n' +
+               XML.replace(b'192.0.2.1', b'127.0.0.1').replace(
+                   b'name="web.example.test"', b'type="PTR" name="localhost"'))
+        scope = Scope(["127.0.0.1"], [])
+        self.assertEqual(sanitize(raw, scope)[1]["accepted"], 1)
+        self.assertEqual(sanitize(raw, Scope(["192.0.2.9"], []))[1]["accepted"], 0)
+        self.assertEqual(sanitize(raw, Scope(["127.0.0.0/8"], ["127.0.0.1"]))[1]["accepted"], 0)
+        for extra in (b' SYSTEM "file:///x"', b' [<!ENTITY a "b">]'):
+            with self.assertRaises(ValueError):
+                sanitize(raw.replace(b'nmaprun>', b'nmaprun' + extra + b'>', 1), scope)
+
     def test_single_label(self):
         scope = Scope(["*.example.test"], [])
         self.assertIsNone(scope.reason([domain("WEB.Example.TEST.")]))
