@@ -2,7 +2,7 @@
 
 Single-owner, local management of existing reports. No target traffic, DNS lookups, AI or user interface. Coverage remains Unknown. An empty result proves nothing about safety.
 
-## Windows 11 trial (pending live verification)
+## Windows 11 trial (live trial completed on 22 December 2026)
 
 Use x86-64 Windows, [Docker Desktop with WSL 2](https://docs.docker.com/desktop/setup/install/windows-install/), Linux containers, Compose v5.8.1 and Python 3.14. Run from this directory in PowerShell. Check available RAM and disk on the Docker data drive before starting. The [upstream sizing guidance](https://docs.defectdojo.com/en/open_source/installation/running-in-production/) assumes a separate database for the 8 GB minimum. This stack includes PostgreSQL and Valkey. Check actual usage with docker stats and docker system df. Stop if the machine cannot handle it.
 
@@ -37,7 +37,7 @@ docker compose --env-file $config up -d --build app
 docker compose --env-file $config ps
 ~~~
 
-Only ports 8080 and 8090 should be published on 127.0.0.1. The backend HTTP API is on 8090. Do not run app.py directly outside its isolated container. Only the nginx service bridges the two internal networks. The API uses a signed, 30-minute owner session, strict SameSite cookies, exact Origin and a custom request header. Use distinct passwords for the two local services.
+Only ports 8080 and 8090 should be published on 127.0.0.1. The backend HTTP API is on 8090. Do not run app.py directly outside its isolated container. Only nginx bridges the internal storage network and the frontend bridge. The frontend disables IP masquerading. This does not prove egress isolation. The API uses a signed, 30-minute owner session, strict SameSite cookies, exact Origin and a custom request header. Use distinct passwords for the two local services.
 
 ## Acceptance
 
@@ -57,7 +57,7 @@ On Linux x86-64 use the same Compose file, python3.14 and the bin directory of e
 
 * An exact name matches itself. A leading wildcard matches exactly one label, excluding the apex and deeper names. ASCII names are case-insensitive. Unicode and IDNA labels are rejected. Every listed name and IP must independently match an allow rule. Exclusions override all allows.
 * POST /projects accepts name, engagement, allow and exclude. POST /projects/{id}/uploads takes raw application/xml up to 2,000,000 bytes and 1,000 hosts. See acceptance.py for the login and header contract. Use non-sensitive project names.
-* The [pinned parser](https://github.com/DefectDojo/django-DefectDojo/blob/3.6.200/dojo/tools/nmap/parser.py) expects IPv4. Stage 1 accepts a numeric start time, one IPv4 per host and open TCP/UDP records. DTDs (including ordinary DOCTYPE declarations) and entities are rejected. Service text, hostnames, scripts, arguments and banners never enter the rebuilt XML. IPv6 rules are supported in policy only. Exclusions include record number, reason and where valid the excluded IP in local metadata.
+* The [pinned parser](https://github.com/DefectDojo/django-DefectDojo/blob/3.6.200/dojo/tools/nmap/parser.py) expects IPv4. Stage 1 accepts a numeric start time, one IPv4 per host and open TCP/UDP records. Only the exact empty Nmap DOCTYPE marker is stripped in the prolog. Other declarations and entities are rejected. The literal localhost PTR on 127.0.0.1 is ignored while the IP still requires authorization. Service text, hostnames, scripts, arguments and banners never enter the rebuilt XML. IPv6 rules are supported in policy only. Exclusions include record number, reason and where valid the excluded IP in local metadata.
 * DefectDojo owns findings. SQLite holds project rules, engagement mapping, upload hash, timing, import state, test ID and rejection metadata. The first 50 findings return IDs, severity and Needs review only. Check truncated and total. No automatic closure is requested. No status or coverage conclusions are inferred.
 
 See [verification](VERIFICATION.md) for outstanding work.
