@@ -117,7 +117,16 @@ class ApiTests(unittest.TestCase):
         self.client = app.test_client()
 
     def post(self, path, **kwargs):
-        return self.client.post(path, headers=HEADERS, base_url=BASE, **kwargs)
+        return self.confirmed_post(path, headers=HEADERS, base_url=BASE, **kwargs)
+
+    def confirmed_post(self, path, **kwargs):
+        before = len(self.server.calls)
+        response = self.client.post(path, **kwargs)
+        if response.is_json and "preview" in response.json:
+            self.assertEqual(len(self.server.calls), before)
+            return self.client.post("/imports/confirm", headers=HEADERS, base_url=BASE,
+                                    json={"preview": response.json["preview"], "confirm": True})
+        return response
 
     def get(self, path):
         return self.client.get(path, base_url=BASE)
@@ -136,6 +145,58 @@ class ApiTests(unittest.TestCase):
         self.assertEqual(len(self.get("/projects").json["projects"]), 1)
         self.post("/logout")
         self.assertEqual(self.get("/uploads").status_code, 401)
+
+    def test_preview_is_local_one_use_and_bound_to_session(self):
+        self.setup_project()
+        raw = XML.replace(b"</nmaprun>", b"<host/></nmaprun>")
+        p = self.client.post("/projects/1/uploads", base_url=BASE, headers=HEADERS,
+                             data=raw, content_type="application/xml").json
+        self.assertEqual(p["counts"], dict(accepted=1, excluded=1, rejected=1))
+        self.assertEqual(p["excluded"][0]["reason"], "Explicit exclusion")
+        self.assertTrue(p["rejected"][0]["reason"])
+        self.assertEqual(self.get("/uploads").json["uploads"], [])
+        ticket = {"preview": p["preview"]}
+        self.assertEqual(self.post("/imports/confirm", json=ticket).status_code, 400)
+        ticket["confirm"] = True
+        other = self.client.application.test_client()
+        other.post("/login", base_url=BASE, headers=HEADERS, json={"password":"test-only"})
+        self.assertEqual(other.post("/imports/confirm", base_url=BASE, headers=HEADERS,
+                                    json=ticket).status_code, 404)
+        self.assertFalse(self.server.calls)
+        self.assertEqual(self.post("/imports/confirm", json=ticket).status_code, 201)
+        self.assertEqual(self.post("/imports/confirm", json=ticket).status_code, 404)
+        self.assertEqual(len(self.server.calls), 3)
+
+    def test_cancel_and_expiry(self):
+        from unittest.mock import patch
+        self.setup_project()
+        for cancel in (True, False):
+            p = self.client.post("/projects/1/uploads", base_url=BASE, headers=HEADERS,
+                                 data=XML, content_type="application/xml").json
+            ticket = {"preview": p["preview"], "confirm": True}
+            if cancel:
+                self.assertEqual(self.post("/imports/cancel", json=ticket).status_code, 204)
+            with patch("app.time.monotonic", return_value=10**12):
+                self.assertEqual(self.post("/imports/confirm", json=ticket).status_code,
+                                 404 if cancel else 410)
+        self.assertFalse(self.server.calls)
+        self.assertFalse(self.get("/uploads").json["uploads"])
+
+    def test_failed_delta_preserves_existing(self):
+        self.setup_project()
+        self.upload()
+        before = self.get("/uploads").json["uploads"][0]
+        self.server.replies = [(503, {})]
+        body = XML.replace(b"443", b"444")
+        path = "/projects/1/uploads/1/reimport"
+        self.assertEqual(self.post(path, data=body, content_type="application/xml").status_code, 502)
+        endpoint, data, _ = self.server.calls[-1]
+        self.assertEqual(endpoint, "/api/v2/import-scan/")
+        self.assertNotIn(b'name="test"', data)
+        self.assertIn(b'name="close_old_findings"\r\n\r\nfalse', data)
+        self.assertEqual(self.get("/uploads").json["uploads"][0], before)
+        self.assertEqual(self.post(path, data=body, content_type="application/xml").status_code, 409)
+        self.assertEqual(len(self.server.calls), 4)
 
     def test_cross_origin(self):
         for headers in [{}, dict(HEADERS, Origin="http://evil.test")]:
@@ -184,16 +245,16 @@ class ApiTests(unittest.TestCase):
 
     def test_partial_reimport(self):
         self.setup_project()
-        self.server.replies.extend([self.server.replies[1], *self.server.replies])
+        self.server.replies.extend(self.server.replies[1:])
         first = self.upload().json
         path = f"/projects/1/uploads/{first['id']}/reimport"
         body = XML.replace(b"SECRET", b"FAKE_PRIVATE_VALUE")
         result = self.post(path, data=body, content_type="application/xml")
         self.assertEqual(result.status_code, 201)
         self.assertEqual(first["test"], result.json["test"])
-        endpoint, data, _ = self.server.calls[4]
-        self.assertEqual(endpoint, "/api/v2/reimport-scan/")
-        self.assertIn(b'name="test"\r\n\r\n7', data)
+        self.assertEqual(result.json["unchanged"], 1)
+        self.assertEqual(len([x for x in self.server.calls if x[1]]), 1)
+        _, data, _ = self.server.calls[0]
         for flag in ["close_old_findings", "close_old_findings_product_scope",
                      "close_old_findings_asset_scope"]:
             self.assertIn(f'name="{flag}"\r\n\r\nfalse'.encode(), data)
@@ -236,7 +297,7 @@ class ApiTests(unittest.TestCase):
         marker = "FAKE_PRIVATE_CREDENTIAL"
         headers = {**HEADERS, "X-SecAudit-Format": "gitleaks"}
         with self.assertLogs(level="DEBUG") as captured:
-            response = self.client.post("/projects/1/uploads", base_url=BASE,
+            response = self.confirmed_post("/projects/1/uploads", base_url=BASE,
                                         headers=headers, data=fake_leaks(3, marker),
                                         content_type="application/json")
         self.assertNotIn(marker, "\n".join(captured.output))
@@ -253,7 +314,7 @@ class ApiTests(unittest.TestCase):
         for kind, raw, expected in cases():
             with self.subTest(kind=kind):
                 self.server.replies = replies.copy()
-                response = self.client.post("/projects/1/uploads", base_url=BASE,
+                response = self.confirmed_post("/projects/1/uploads", base_url=BASE,
                                             headers={**HEADERS, "X-SecAudit-Format": kind},
                                             data=raw, content_type="application/xml" if kind == "zap-xml"
                                             else "application/json")
@@ -310,16 +371,16 @@ class ApiTests(unittest.TestCase):
                         Secret="FAKE-ONLY-" + name) for name in ("one", "two")]
         headers = {**HEADERS, "X-SecAudit-Format": "gitleaks"}
         def send(rows, suffix=""):
-            return self.client.post("/projects/1/uploads" + suffix, base_url=BASE, headers=headers,
+            return self.confirmed_post("/projects/1/uploads" + suffix, base_url=BASE, headers=headers,
                                     content_type="application/json", data=json.dumps(rows))
         post, check, findings = self.server.replies
-        self.server.replies.extend([check, findings, check, post, check, findings])
+        self.server.replies.extend([check, findings, check, findings])
         self.assertEqual(send(entries).status_code, 201)
         self.assertTrue(send(entries, "/1/reimport").json["reused"])
         self.assertEqual(send(entries[::-1], "/1/reimport").status_code, 201)
         writes = [(path, data) for path, data, _ in self.server.calls if data]
-        self.assertEqual([x[0] for x in writes], ["/api/v2/import-scan/", "/api/v2/reimport-scan/"])
-        self.assertIn(b'name="close_old_findings"\r\n\r\nfalse', writes[1][1])
+        self.assertEqual([x[0] for x in writes], ["/api/v2/import-scan/"])
+        self.assertIn(b'name="close_old_findings"\r\n\r\nfalse', writes[0][1])
         evidence = self.db.read_bytes() + self.get("/uploads").data + b"".join(x[1] for x in writes)
         for value in [x["Secret"] for x in entries] + [json.dumps(entries)]:
             self.assertNotIn(value.encode(), evidence)

@@ -72,13 +72,13 @@ Use a non-staff Dojo account with membership in the intended product only. The p
 
 For a new account, start Dojo first and stop the app. Create a separate empty control product with no shared membership. Run service_account.py with the assigned product ID, the control product ID and a new dedicated username as positional arguments. Supply the local administrator token only at the hidden prompt. The helper creates the account with an unretained random password, adds membership, checks product access and denial, then replaces the private app token. Run this while no one is editing memberships. If interrupted, check the new account and membership in Dojo before retrying. Recreate the app container to load the token. Replacing a file does not revoke an administrator credential in Dojo.
 
-POST /projects/{pid}/uploads/{source}/reimport accepts supported finding reports. Use the original local upload ID as source. A changed file sent as a new upload creates a new test. Reimports check the source project and remote engagement, explicitly disable closure and retain closed decisions. HTTP 502 requires reconciliation before retrying. Coverage remains Unknown.
+POST /projects/{pid}/uploads/{source}/reimport accepts supported finding reports. Use the original local upload ID as source. A changed file sent as a new upload creates a new test. Confirmed updates compare keyed record identities and isolate changes in a new test. HTTP 502 requires reconciliation before retrying. Coverage remains Unknown.
 
 The Python application resolves nginx at startup and limits ordinary Python socket connections to those addresses on the configured port. Restart the app if nginx is assigned a different address. This guard is defense in depth and does not enforce network policy on native code or other containers.
 
 ## Stage 2 Phase B · synthetic compatibility checkpoint
 
-POST the report body to the existing authenticated project uploads endpoint. Set X-SecAudit-Format explicitly. Use application/xml for nmap (default) and zap-xml, text/plain for subfinder-txt and application/json for subfinder-jsonl, nuclei-json, nuclei-jsonl, semgrep, gitleaks and trivy. JSONL contains one object per line. Use the explicit reimport endpoint for updates to the same test. See fixtures_b.py and test_reports.py for synthetic examples.
+POST the report body to the existing authenticated project uploads endpoint. Set X-SecAudit-Format explicitly. Use application/xml for nmap (default) and zap-xml, text/plain for subfinder-txt and application/json for subfinder-jsonl, nuclei-json, nuclei-jsonl, semgrep, gitleaks and trivy. JSONL contains one object per line. Use the explicit reimport endpoint for append-only updates to a baseline. See fixtures_b.py and test_reports.py for synthetic examples.
 
 ### ZAP XML only
 
@@ -94,7 +94,7 @@ Gitleaks requires Secret, File, StartLine and RuleID. The full keyed fingerprint
 
 ### Local report fields and migration
 
-For the five formats below, start a **fresh baseline in a new project and engagement**. Readable titles and paths change the identity compared with older opaque findings. Old reimport destinations return HTTP 409. Existing tests remain intact. No historical credentials or file names can be recovered from previous labels.
+Start a **fresh baseline in a new project and engagement** for Phase C record tracking. Readable titles and paths change the identity compared with older opaque findings. Old reimport destinations return HTTP 409. Existing tests remain intact. No historical credentials or file names can be recovered from previous labels.
 
 Send an aligned repository root with the optional X-SecAudit-Repo-Root header for absolute source or package paths. SecAudit strips the matching prefix before storage. The root is not stored. Without a match, SecAudit uses a recognized directory such as src or config, falling back to the basename. Use relative input or the same explicit root every time to avoid ambiguous paths. Windows separators are normalized. Parent traversal is rejected.
 
@@ -102,7 +102,7 @@ The authenticated GET /uploads/{id}/report returns a JSON snapshot of the saniti
 
 | Format | Retained locally and forwarded to Dojo | Redacted or omitted |
 |---|---|---|
-| Semgrep JSON | Rule ID, relative path and line. Severity and numeric CWE also go to Dojo | User directories, snippets, messages and arbitrary metadata |
+| Semgrep JSON | Rule ID, relative path, line, sanitized message and suggested fix. Severity and numeric CWE also go to Dojo | User directories, snippets, unsafe code and arbitrary metadata |
 | Gitleaks JSON | Rule ID, relative path, line and keyed identity reference | Secret, match, email, author, commit and message. Local reference is shortened |
 | Trivy schema 2 JSON | Package name, installed and fixed versions when supplied, CVE, relative target, severity | Free-form vulnerability text, source and remediation snippets. Non-CVE IDs are keyed. Unsupported secret or licence sections are rejected |
 | Nuclei HTTP JSON or JSONL | Template name, path and remediation text. Origin, severity and template identifier also go to Dojo | Query, fragment, headers, cookies, requests, responses and extracted evidence |
@@ -111,3 +111,19 @@ The authenticated GET /uploads/{id}/report returns a JSON snapshot of the saniti
 Subfinder and Nmap continue to use their existing inventory and summary routes. No AI client is enabled. Local report fields are not an AI payload. Any later AI integration must use the separate stricter placeholder and approval rules.
 
 Only synthetic fixtures have been tested. Local labels and solution text are untrusted plain text. The sanitizer handles known Gitleaks values, common credential patterns, sensitive path segments and encoded input. It can over-redact or miss unlabelled secrets in arbitrary text. Do not provide real credentials or sensitive hostnames. The JSON snapshot does not render HTML or PDF.
+
+## Phase C · review before import
+
+Use acceptance.py with an existing project and a report format, or create a project using the earlier trial options. The CLI shows a local preview and waits for the exact word IMPORT. Any other response cancels. No dashboard or AI is needed.
+
+~~~powershell
+.venv\Scripts\python acceptance.py "$HOME\synthetic.json" --project 1 --format semgrep
+~~~
+
+1. Sign in locally. POST the report to the project upload or reimport route. These routes now return a preview. Existing clients must be updated. No Dojo request or upload row is made at this step. A newly created project remains if the preview is canceled.
+2. Review counts, excluded and rejected record numbers and reasons, accepted details, and new versus unchanged counts. The unit is one host for Nmap, one name for inventory, one alert for ZAP and one result for the other formats. A malformed envelope counts as a single report rejection. A preview with no accepted records cannot be confirmed. Semgrep error entries are counted separately as rejected.
+3. POST JSON containing the returned preview value and boolean confirm set to true to /imports/confirm in the same signed-in session. To discard, POST just the preview value to /imports/cancel. Use the existing Origin and X-SecAudit headers. Previews expire in five minutes. The single-process server holds at most eight minimized previews in memory. Consumption, cancellation, expiry, logout or restart releases them.
+4. For updates, use --source with the original upload ID. Previously seen sanitized records are skipped. A change to any retained field is a new record. Only new records go to a separate Dojo test. A no-change repeat reads the original test. Old tests are never targeted by a write. Readback totals apply to the returned test only. A local report reflects the submitted upload. This is not a consolidated history. Pre-Phase-C baselines lack record tags and cannot be updated in place.
+5. On HTTP 502 check the upload record and the engagement. A missing response cannot establish whether the remote server committed a new test. Pending rows become Unconfirmed after restart. New confirmations for that project are blocked until reconciliation. There is no automatic retry, remote deletion or automated resolution of ambiguous writes. Preserve the project for review and use a separate clean engagement if needed.
+
+Raw bodies stay in application memory. The Dojo web container uses a private 64 MiB tmpfs for Django uploads. Normal request cleanup removes files and container shutdown discards the mount. Do not clear shared temporary directories or delete persistent volumes. The deliberate interruption trial targeted the web container, not the database. Synthetic compatibility testing does not prove atomicity across all external service failures.

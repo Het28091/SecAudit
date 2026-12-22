@@ -65,6 +65,10 @@ TYPES = {"gitleaks": "Gitleaks Scan", "nmap": "Nmap Scan", "zap-xml": "ZAP Scan"
          "nuclei-json": "Nuclei Scan", "nuclei-jsonl": "Nuclei Scan"}
 
 
+class Excluded(ValueError):
+    pass
+
+
 def allowed_host(value, scope):
     if not isinstance(value, str) or not value.isascii() or "%" in value:
         raise ValueError
@@ -72,8 +76,9 @@ def allowed_host(value, scope):
         asset = ipaddress.ip_address(value)
     except ValueError:
         asset = domain(value)
-    if scope.reason([asset]):
-        raise ValueError
+    reason = scope.reason([asset])
+    if reason:
+        raise Excluded(reason)
     return str(asset)
 
 
@@ -143,9 +148,11 @@ def semgrep(data, fields):
         codes = [codes] if isinstance(codes, str) else codes
         safe = [x.split(":")[0] for x in codes if isinstance(x, str)
                 and re.fullmatch(r"CWE-[1-9][0-9]{0,4}", x.split(":")[0])]
+        message = fields.text(item["extra"].get("message") or "Review reported line", prose=True)
+        fix = fields.text(item["extra"].get("fix") or "", prose=True)
         rows.append({"check_id": fields.text(item["check_id"]), "path": fields.path(item["path"]),
                      "start": {"line": line(item["start"]["line"])},
-                     "extra": {"message": "Review reported line", "metadata": {"cwe": safe} if safe else {},
+                     "extra": {"message": message, "fix": fix, "metadata": {"cwe": safe} if safe else {},
                                "severity": level}})
     return {"results": rows}, len(rows)
 

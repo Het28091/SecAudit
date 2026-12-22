@@ -122,7 +122,8 @@ def snapshot(kind, payload):
         return [{"name": x["info"]["name"], "path": unquote(urlsplit(x["matched-at"]).path),
                  "solution": x["info"]["remediation"]} for x in rows]
     if kind == "semgrep":
-        return [{"rule": x["check_id"], "path": x["path"], "line": x["start"]["line"]}
+        return [{"rule": x["check_id"], "path": x["path"], "line": x["start"]["line"],
+                 "message": x["extra"]["message"], "fix": x["extra"]["fix"]}
                 for x in json.loads(payload)["results"]]
     if kind == "gitleaks":
         return [{"rule": x["RuleID"], "path": x["File"], "line": x["StartLine"],

@@ -1,0 +1,141 @@
+"""Record-level validation and sanitized, append-only updates."""
+import json
+from xml.etree import ElementTree as ET
+
+from defusedxml.ElementTree import fromstring
+from defusedxml.common import DefusedXmlException
+
+from reports import Excluded, fingerprint, prepare, snapshot, unique
+
+
+def parse_json(raw):
+    return json.loads(raw, object_pairs_hook=unique)
+
+
+def records(kind, raw):
+    if kind in ("subfinder-txt", "subfinder-jsonl", "nuclei-jsonl"):
+        for row in raw.splitlines():
+            yield row
+    elif kind == "zap-xml":
+        root = fromstring(raw, forbid_dtd=True)
+        if root.tag != "OWASPZAPReport":
+            raise ValueError
+        for site in root.findall("site"):
+            for alert in site.findall("alerts/alertitem"):
+                node = ET.Element(root.tag)
+                group = ET.SubElement(ET.SubElement(node, "site", site.attrib), "alerts")
+                group.append(alert)
+                yield ET.tostring(node)
+    else:
+        data = parse_json(raw)
+        if kind == "semgrep":
+            if data.get("findings") or not isinstance(data["results"], list):
+                raise ValueError
+            for _ in data.get("errors", []):
+                yield None
+            for row in data["results"]:
+                yield json.dumps({"results": [row]}).encode()
+        elif kind == "trivy":
+            if data["SchemaVersion"] != 2 or any(data.get(k) for k in (
+                    "Secrets", "Vulnerabilities", "Misconfigurations")):
+                raise ValueError
+            for target in data["Results"]:
+                for name in ("Vulnerabilities", "Misconfigurations", "Secrets", "Licenses"):
+                    for row in target.get(name, []):
+                        item = {"Target": target.get("Target"), "Class": target.get("Class"), name: [row]}
+                        yield json.dumps({"SchemaVersion": 2, "Results": [item]}).encode()
+        else:
+            if not isinstance(data, list):
+                raise ValueError
+            for row in data:
+                yield json.dumps([row]).encode()
+
+
+def split_clean(kind, payload):
+    if kind in ("nmap", "zap-xml"):
+        root = fromstring(payload, forbid_dtd=True)
+        if kind == "nmap":
+            return list(root)
+        return list(root.findall("site"))
+    if kind == "nuclei-jsonl":
+        return [parse_json(x) for x in payload.splitlines()]
+    data = parse_json(payload)
+    if kind == "semgrep":
+        return data["results"]
+    if kind == "trivy":
+        return data["Results"]
+    return data
+
+
+def combine(kind, rows, original=None):
+    if kind in ("nmap", "zap-xml"):
+        root = (fromstring(original, forbid_dtd=True) if kind == "nmap"
+                else ET.Element("OWASPZAPReport"))
+        root[:] = rows
+        return ET.tostring(root)
+    if kind == "nuclei-jsonl":
+        return b"\n".join(json.dumps(row).encode() for row in rows)
+    if kind == "semgrep":
+        rows = {"results": rows}
+    if kind == "trivy":
+        rows = {"SchemaVersion": 2, "Results": rows}
+    return json.dumps(rows).encode()
+
+
+def review(kind, raw, scope, key, root=None, known=()):
+    excluded, rejected = [], []
+    if kind == "nmap":
+        payload, info = prepare(kind, raw, scope, key)
+        for issue in info.pop("excluded"):
+            destination = excluded if issue["reason"] in ("Explicit exclusion", "Outside allowed scope") else rejected
+            destination.append(issue)
+        rows = split_clean(kind, payload)
+    else:
+        rows = []
+        try:
+            for index, unit in enumerate(records(kind, raw), 1):
+                if index > 10000:
+                    raise ValueError
+                if unit is None:
+                    rejected.append({"record": index, "reason": "Semgrep reported an analysis error"})
+                    continue
+                try:
+                    data, meta = prepare(kind, unit, scope, key, root)
+                    rows.extend(meta["hosts"] if data is None else split_clean(kind, data))
+                except Excluded as exc:
+                    excluded.append({"record": index, "reason": str(exc)})
+                except ValueError:
+                    rejected.append({"record": index, "reason": "Malformed or unsupported " + kind + " record"})
+        except (AttributeError, KeyError, TypeError, RecursionError, DefusedXmlException,
+                ET.ParseError, LookupError) as exc:
+            raise ValueError from exc
+        if not rows and not excluded and not rejected:
+            raise ValueError
+        info = {"tool": kind}
+        payload = None
+    info.update(accepted=len(rows), excluded=excluded, rejected=rejected)
+    if kind.startswith("subfinder"):
+        info["hosts"] = rows
+        return None, info
+    if kind == "gitleaks" and rows:
+        # Apply cross-record secret masking too, including values from rejected rows.
+        from local_fields import LocalFields
+        secrets = [x.get("Secret") for x in parse_json(raw) if isinstance(x, dict)]
+        masker = LocalFields(secrets=secrets)
+        for row in rows:
+            for name in ("File", "RuleID"):
+                row[name] = masker.mask_known(row[name])
+    seen = set(known)
+    new, tags = [], []
+    for item in rows:
+        encoded = (ET.tostring(item) if isinstance(item, ET.Element)
+                   else json.dumps(item, sort_keys=True).encode())
+        tag = fingerprint(key, "record:" + kind, encoded)
+        if tag not in seen:
+            new.append(item)
+            seen.add(tag)
+            tags.append(tag)
+    info.update(unchanged=len(rows)-len(new), new=len(new), record_tags=tags)
+    if kind != "nmap":
+        info.update(schema=2, details=snapshot(kind, combine(kind, rows)) if rows else [])
+    return combine(kind, new, payload), info

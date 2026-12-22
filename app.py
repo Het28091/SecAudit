@@ -3,6 +3,9 @@ import json
 import sqlite3
 import socket
 import sys
+import secrets
+import time
+import threading
 from contextlib import closing
 from pathlib import Path
 
@@ -11,7 +14,8 @@ from werkzeug.security import check_password_hash
 
 from dojo import Dojo, DojoError
 from policy import Scope
-from reports import TYPES, fingerprint, prepare
+from reports import TYPES, fingerprint
+from preview import review
 
 
 def outbound_policy(addresses):
@@ -31,6 +35,12 @@ def create_app(database, key, password_hash, dojo, fingerprint_key):
     if not isinstance(fingerprint_key, bytes) or len(fingerprint_key) != 32:
         raise ValueError("Expected a 32-byte local fingerprint key")
     app = Flask(__name__)
+    previews = {}
+    lock = threading.Lock()
+
+    def forget(token):
+        with lock:
+            previews.pop(token, None)
     app.config.update(SECRET_KEY=key, TRUSTED_HOSTS=["127.0.0.1"],
                       SESSION_COOKIE_NAME="secaudit_session", SESSION_COOKIE_SAMESITE="Strict",
                       PERMANENT_SESSION_LIFETIME=1800, MAX_CONTENT_LENGTH=2_000_000)
@@ -44,6 +54,7 @@ def create_app(database, key, password_hash, dojo, fingerprint_key):
             UNIQUE(project, sha256));
         """)
         with db:
+            db.execute("UPDATE uploads SET state='Unconfirmed' WHERE state='Pending'")
             db.execute("CREATE TABLE IF NOT EXISTS local_keys(id INTEGER PRIMARY KEY, check_tag TEXT)")
             tag = fingerprint(fingerprint_key, "key-check", b"v1")
             db.execute("INSERT OR IGNORE INTO local_keys VALUES(1,?)", (tag,))
@@ -63,7 +74,7 @@ def create_app(database, key, password_hash, dojo, fingerprint_key):
             if (request.headers.get("Origin") != "http://127.0.0.1:8090"
                     or request.headers.get("X-SecAudit") != "1"):
                 abort(403)
-        if request.endpoint != "login" and not session.get("owner"):
+        if request.endpoint != "login" and not (session.get("owner") and session.get("nonce")):
             abort(401)
         g.db = sqlite3.connect(database)
         g.db.row_factory = sqlite3.Row
@@ -100,10 +111,15 @@ def create_app(database, key, password_hash, dojo, fingerprint_key):
             abort(401)
         session.permanent = True
         session["owner"] = True
+        session["nonce"] = secrets.token_urlsafe(24)
         return {"authenticated": True}
 
     @app.post("/logout")
     def logout():
+        with lock:
+            for token in list(previews):
+                if previews[token][0] == session.get("nonce"):
+                    previews.pop(token)[-1].cancel()
         session.clear()
         return "", 204
 
@@ -152,6 +168,8 @@ def create_app(database, key, password_hash, dojo, fingerprint_key):
         if not row:
             abort(404)
         previous = None
+        known = []
+        baseline = source
         if source is not None:
             original = g.db.execute(
                 "SELECT test,metadata,sha256 FROM uploads WHERE id=? AND project=? AND state='Imported'",
@@ -162,48 +180,120 @@ def create_app(database, key, password_hash, dojo, fingerprint_key):
             if kind != "nmap" and json.loads(original["metadata"]).get("schema") != 2:
                 return {"error": "Older report identity. Start a fresh baseline in a new engagement."}, 409
             previous = original["test"]
+            original_info = json.loads(original["metadata"])
+            baseline = original_info.get("baseline", source)
+            if "record_tags" not in original_info:
+                return {"error": "This baseline predates record tracking. Start a fresh test."}, 409
+            for old in g.db.execute("SELECT id,metadata FROM uploads WHERE project=? AND state='Imported'", (pid,)):
+                metadata = json.loads(old["metadata"])
+                if metadata.get("baseline", old["id"]) == baseline:
+                    known.extend(metadata["record_tags"])
         raw = request.get_data(cache=False)
         if kind == "zap-xml" and raw.lstrip().startswith((b"{", b"[")):
             return zap_help, 415
         project_key = hmac.digest(fingerprint_key, f"project:{pid}".encode(), "sha256")
-        payload, info = prepare(kind, raw, Scope(**json.loads(row["policy"])), project_key,
-                                request.headers.get("X-SecAudit-Repo-Root"))
+        try:
+            payload, info = review(kind, raw, Scope(**json.loads(row["policy"])), project_key,
+                                   request.headers.get("X-SecAudit-Repo-Root"), known)
+        except (ValueError, OverflowError, RecursionError):
+            return {"counts": {"accepted": 0, "excluded": 0, "rejected": 1},
+                    "rejected": [{"reason": "Invalid report envelope or import limit exceeded"}]}, 400
         if source is not None:
             info["reimport_of"] = source
+            info["baseline"] = baseline
         purpose = "upload:" if "schema" not in info else "report-v2:"
+        if request.headers.get("X-SecAudit-Repo-Root"):
+            purpose += fingerprint(project_key, "projection", json.dumps(info.get("details", [])).encode())
         digest = "v1:" + fingerprint(project_key, purpose + kind, raw)
         del raw
+        summary = {k: v for k, v in info.items() if k != "record_tags"}
+        summary["counts"] = {"accepted": info["accepted"], "excluded": len(info["excluded"]),
+                             "rejected": len(info["rejected"])}
+        summary["accepted_reason"] = "Valid records assigned to this project and within its applicable scope"
+        if not info["accepted"]:
+            return summary, 422
+        token = secrets.token_urlsafe(32)
+        timer = threading.Timer(300, forget, args=(token,))
+        timer.daemon = True
+        with lock:
+            if len(previews) >= 8:
+                return {"error": "Cancel an outstanding preview or wait for expiry."}, 429
+            previews[token] = (session["nonce"], time.monotonic()+300, pid, kind,
+                               row["engagement"], payload, info, digest, previous, len(known), timer)
+        timer.start()
+        return {"preview": token, "expires_in": 300, "project": pid,
+                "engagement": row["engagement"], **summary}
+
+    @app.post("/imports/confirm")
+    @app.post("/imports/cancel")
+    def confirm():
+        body = request.get_json()
+        if not isinstance(body, dict) or not isinstance(body.get("preview"), str):
+            abort(400)
+        cancel = request.path.endswith("/cancel")
+        if not cancel and body.get("confirm") is not True:
+            abort(400)
+        with lock:
+            entry = previews.get(body["preview"])
+            if not entry or session.get("nonce") != entry[0]:
+                abort(404)
+            previews.pop(body["preview"])
+            entry[-1].cancel()
+        if cancel:
+            return "", 204
+        _, expiry, pid, kind, engagement, payload, info, digest, previous, known_count, _timer = entry
+        if time.monotonic() >= expiry:
+            abort(410)
+        g.db.execute("BEGIN IMMEDIATE")
+        if not g.db.execute("SELECT 1 FROM projects WHERE id=? AND engagement=?", (pid, engagement)).fetchone():
+            abort(409)
+        if g.db.execute("SELECT 1 FROM uploads WHERE project=? AND state IN ('Pending','Unconfirmed')",
+                        (pid,)).fetchone():
+            return {"error": "Reconcile the outstanding import before proceeding."}, 409
+        if previous is not None:
+            current = 0
+            for old in g.db.execute("SELECT id,metadata FROM uploads WHERE project=? AND state='Imported'", (pid,)):
+                metadata = json.loads(old["metadata"])
+                if metadata.get("baseline", old["id"]) == info["baseline"]:
+                    current += len(metadata["record_tags"])
+            if current != known_count:
+                return {"error": "Baseline changed. Preview again."}, 409
+        xml_format = kind in ("nmap", "zap-xml")
         if "schema" in info:
             existing = g.db.execute(
                 "SELECT id,test,state FROM uploads WHERE project=? AND sha256=?",
                 (pid, digest)).fetchone()
-            if (existing and existing["state"] == "Imported"
-                    and (previous is None or previous == existing["test"])):
+            if existing and existing["state"] == "Imported":
+                g.db.commit()
                 return {"id": existing["id"], "reused": True, **read(existing["id"])}
-        state = "Pending" if info["accepted"] else "Rejected"
+        state = "Pending"
         if payload is None:
             state = "Inventory"
         with g.db:
             uid = g.db.execute(
                 "INSERT INTO uploads(project,sha256,metadata,state) VALUES(?,?,?,?)",
                 (pid, digest, json.dumps(info), state)).lastrowid
-        if state == "Rejected":
-            return {"id": uid, **info}, 422
         if state == "Inventory":
             return {"id": uid, "coverage": "Unknown", **info}, 201
+        test = None
         try:
-            test = dojo.send(row["engagement"], payload, previous, scan_type=TYPES[kind],
-                             extension="xml" if xml_format else "json")
+            if previous is not None and not info["new"]:
+                test = previous
+            else:
+                test = dojo.send(engagement, payload, scan_type=TYPES[kind],
+                                 extension="xml" if xml_format else "json")
+            result = dojo.read(test, engagement)
         except DojoError:
             with g.db:
-                g.db.execute("UPDATE uploads SET state='Unconfirmed' WHERE id=?", (uid,))
+                g.db.execute("UPDATE uploads SET state='Unconfirmed', test=? WHERE id=?",
+                             (test, uid))
             return {"id": uid, "error": "Import unconfirmed. Reconcile in DefectDojo."}, 502
         with g.db:
             g.db.execute("UPDATE uploads SET state='Imported',test=? WHERE id=?", (test, uid))
-        result = read(uid)
-        if kind != "nmap" and result["total"] != info["accepted"]:
+        if kind != "nmap" and info["new"] and result["total"] != info["new"]:
             result["warning"] = "Record count differs. Review grouping or missing findings."
-        return {"id": uid, **info, **result}, 201
+        return {"id": uid, "test": test, "coverage": "Unknown",
+                **{k: v for k, v in info.items() if k != "record_tags"}, **result}, 201
 
     @app.get("/uploads/<int:uid>")
     def read(uid):

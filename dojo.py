@@ -34,13 +34,9 @@ class Dojo:
         except (requests.RequestException, ValueError, RecursionError) as exc:
             raise DojoError from exc
 
-    def send(self, engagement, payload, previous=None, *, scan_type="Nmap Scan", extension="xml"):
+    def send(self, engagement, payload, *, scan_type="Nmap Scan", extension="xml"):
         destination = {"engagement": str(engagement)}
         endpoint = "import-scan/"
-        if previous is not None:
-            self.check_test(previous, engagement)
-            destination = {"test": str(previous), "do_not_reactivate": "true"}
-            endpoint = "reimport-scan/"
         result = self.request("POST", endpoint, data={
             "scan_type": scan_type, **destination,
             "verified": "false", "active": "true", "close_old_findings": "false",
@@ -49,8 +45,6 @@ class Dojo:
         }, files={"file": ("report." + extension, payload, "application/" + extension)})
         identifier = result.get("test_id", result.get("test"))
         if type(identifier) is not int or identifier <= 0:
-            raise DojoError
-        if previous is not None and identifier != previous:
             raise DojoError
         return identifier
 
