@@ -146,7 +146,7 @@ def create_app(database, key, password_hash, dojo, fingerprint_key):
         mime = "application/xml" if xml_format else "application/json"
         if kind == "subfinder-txt":
             mime = "text/plain"
-        if request.mimetype != mime or (source is not None and kind not in ("nmap", "gitleaks")):
+        if request.mimetype != mime or (source is not None and kind not in TYPES):
             abort(415)
         row = g.db.execute("SELECT * FROM projects WHERE id=?", (pid,)).fetchone()
         if not row:
@@ -159,19 +159,21 @@ def create_app(database, key, password_hash, dojo, fingerprint_key):
             if (not original or not original["test"]
                     or json.loads(original["metadata"])["tool"].lower() != kind):
                 abort(404)
-            if kind == "gitleaks" and not original["sha256"].startswith("v1:"):
-                return {"error": "Legacy Gitleaks identity. Start a fresh keyed baseline."}, 409
+            if kind != "nmap" and json.loads(original["metadata"]).get("schema") != 2:
+                return {"error": "Older report identity. Start a fresh baseline in a new engagement."}, 409
             previous = original["test"]
         raw = request.get_data(cache=False)
         if kind == "zap-xml" and raw.lstrip().startswith((b"{", b"[")):
             return zap_help, 415
         project_key = hmac.digest(fingerprint_key, f"project:{pid}".encode(), "sha256")
-        payload, info = prepare(kind, raw, Scope(**json.loads(row["policy"])), project_key)
+        payload, info = prepare(kind, raw, Scope(**json.loads(row["policy"])), project_key,
+                                request.headers.get("X-SecAudit-Repo-Root"))
         if source is not None:
             info["reimport_of"] = source
-        digest = "v1:" + fingerprint(project_key, "upload:" + kind, raw)
+        purpose = "upload:" if "schema" not in info else "report-v2:"
+        digest = "v1:" + fingerprint(project_key, purpose + kind, raw)
         del raw
-        if kind == "gitleaks":
+        if "schema" in info:
             existing = g.db.execute(
                 "SELECT id,test,state FROM uploads WHERE project=? AND sha256=?",
                 (pid, digest)).fetchone()
@@ -205,12 +207,25 @@ def create_app(database, key, password_hash, dojo, fingerprint_key):
 
     @app.get("/uploads/<int:uid>")
     def read(uid):
-        row = g.db.execute("""SELECT test,engagement FROM uploads
+        row = g.db.execute("""SELECT test,engagement,metadata FROM uploads
             JOIN projects ON project=projects.id WHERE uploads.id=?""", (uid,)).fetchone()
         if not row or not row["test"]:
             abort(404)
         return {"test": row["test"], "coverage": "Unknown",
+                "details": json.loads(row["metadata"]).get("details", []),
                 **dojo.read(row["test"], row["engagement"])}
+
+    @app.get("/uploads/<int:uid>/report")
+    def local_report(uid):
+        row = g.db.execute("SELECT metadata,created FROM uploads WHERE id=? AND state='Imported'",
+                           (uid,)).fetchone()
+        if not row:
+            abort(404)
+        info = json.loads(row["metadata"])
+        if info.get("schema") != 2:
+            return {"error": "No local details for this upload"}, 409
+        return {"upload": uid, "created": row["created"], "tool": info["tool"],
+                "coverage": "Unknown", "details": info["details"]}
 
     return app
 

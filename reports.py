@@ -10,6 +10,7 @@ from defusedxml.ElementTree import fromstring
 from defusedxml.common import DefusedXmlException
 
 from policy import domain, sanitize
+from local_fields import LocalFields, snapshot
 
 
 def unique(pairs):
@@ -29,38 +30,25 @@ def opaque(key, value):
     return fingerprint(key, "label", value.encode())[:24]
 
 
-def file_label(key, path):
-    label = "file-" + opaque(key, path)
-    suffix = path.rpartition(".")[2]
-    if "." in path and suffix in {"py", "js", "ts", "java", "env", "yaml", "json", "toml", "go"}:
-        label += "." + suffix
-    return label
-
-
-def version(value):
-    if isinstance(value, str) and re.fullmatch(r"\d{1,4}(?:\.\d{1,4}){1,3}", value, re.ASCII):
-        return value
-    return ""
-
-
 def line(number):
     if type(number) is not int or not 0 < number < 2**31:
         raise ValueError
     return number
 
 
-def leaks(raw, key):
+def leaks(raw, key, root=None):
     data = json.loads(raw, object_pairs_hook=unique)
     if not isinstance(data, list) or not data:
         raise ValueError
     rows = []
+    fields = LocalFields(root, (entry["Secret"] for entry in data))
     for entry in data:
         secret = entry["Secret"]
         if not isinstance(secret, str) or not secret.strip() or secret.strip().upper() in (
                 "REDACTED", "[REDACTED]", "***"):
             raise ValueError
-        file_id = file_label(key, entry["File"])
-        rule = opaque(key, entry["RuleID"])
+        file_id = fields.path(entry["File"])
+        rule = fields.text(entry["RuleID"])
         number = line(entry["StartLine"])
         identity = json.dumps([file_id, number, rule, secret], ensure_ascii=False).encode()
         tag = fingerprint(key, "credential", identity)
@@ -119,6 +107,7 @@ def inventory(raw, kind, scope):
 
 
 def nuclei(rows, scope, key):
+    fields = LocalFields()
     result = []
     if not isinstance(rows, list):
         raise ValueError
@@ -130,14 +119,20 @@ def nuclei(rows, scope, key):
         if "ip" in item:
             allowed_host(item["ip"], scope)
         level = severity(item["info"]["severity"], ("info", "low", "medium", "high", "critical"))
-        result.append({"template-id": rule, "matched-at": target, "type": "http",
-                       "info": {"name": "Report rule " + rule, "severity": level}})
+        url = fields.url(item["matched-at"], target)
+        name = fields.text(item["info"]["name"])
+        result.append({"template-id": rule, "matched-at": url, "type": "http",
+                       "matcher-name": opaque(key, url),
+                       "info": {"name": name, "severity": level,
+                                "remediation": fields.text(item["info"].get("remediation") or
+                                                           item["info"].get("solution") or "", prose=True),
+                                "description": name + "\nPath: " + urlsplit(url).path}})
         if item.get("type") not in ("http", "https"):
             raise ValueError
     return result, len(result)
 
 
-def semgrep(data, key):
+def semgrep(data, fields):
     rows = []
     if data.get("errors") or data.get("findings"):
         raise ValueError
@@ -148,7 +143,7 @@ def semgrep(data, key):
         codes = [codes] if isinstance(codes, str) else codes
         safe = [x.split(":")[0] for x in codes if isinstance(x, str)
                 and re.fullmatch(r"CWE-[1-9][0-9]{0,4}", x.split(":")[0])]
-        rows.append({"check_id": opaque(key, item["check_id"]), "path": file_label(key, item["path"]),
+        rows.append({"check_id": fields.text(item["check_id"]), "path": fields.path(item["path"]),
                      "start": {"line": line(item["start"]["line"])},
                      "extra": {"message": "Review reported line", "metadata": {"cwe": safe} if safe else {},
                                "severity": level}})
@@ -161,7 +156,7 @@ def advisory(key, value):
     return opaque(key, value)
 
 
-def trivy(data, key):
+def trivy(data, key, fields):
     if data["SchemaVersion"] != 2 or any(data.get(k) for k in ("Secrets", "Misconfigurations", "Vulnerabilities")):
         raise ValueError
     count = 0
@@ -171,20 +166,24 @@ def trivy(data, key):
         if target.get("Secrets") or target.get("Licenses"):
             raise ValueError
         vulns = [{"VulnerabilityID": advisory(key, row["VulnerabilityID"]),
-                  "PkgName": opaque(key, row["PkgName"]), "Severity": severity(row["Severity"], levels),
-                  "InstalledVersion": version(row.get("InstalledVersion")),
-                  "FixedVersion": version(row.get("FixedVersion"))}
+                  "PkgName": fields.text(row["PkgName"]), "Severity": severity(row["Severity"], levels),
+                  "InstalledVersion": fields.text(row.get("InstalledVersion") or ""),
+                  "FixedVersion": fields.text(row.get("FixedVersion") or "")}
                  for row in target.get("Vulnerabilities", [])]
         configs = [{"ID": opaque(key, row["ID"]), "Title": "Configuration " + opaque(key, row["ID"]),
                     "Severity": severity(row["Severity"], levels)}
                    for row in target.get("Misconfigurations", [])]
         count += len(vulns) + len(configs)
-        targets.append({"Target": file_label(key, target["Target"]), "Vulnerabilities": vulns,
-                        "Misconfigurations": configs})
+        clean = {"Target": fields.path(target["Target"]), "Vulnerabilities": vulns,
+                 "Misconfigurations": configs}
+        if target.get("Class") in ("os-pkgs", "lang-pkgs", "config"):
+            clean["Class"] = target["Class"]
+        targets.append(clean)
     return {"SchemaVersion": 2, "Results": targets}, count
 
 
 def zap(raw, scope):
+    fields = LocalFields()
     root = fromstring(raw, forbid_dtd=True)
     if root.tag != "OWASPZAPReport":
         raise ValueError
@@ -199,8 +198,9 @@ def zap(raw, scope):
                 raise ValueError
             risk = severity(alert.findtext("riskcode"), ("0", "1", "2", "3"))
             item = ET.SubElement(group, "alertitem")
-            for tag, text in dict(pluginid=key, alert="Alert " + key, riskcode=risk,
-                                  desc="[REDACTED]", solution="[REDACTED]", reference="None").items():
+            for tag, text in dict(pluginid=key, alert=fields.text(alert.findtext("alert")), riskcode=risk,
+                                  desc="[REDACTED]", solution=fields.text(
+                                      alert.findtext("solution") or "", prose=True), reference="None").items():
                 ET.SubElement(item, tag).text = text
             instances = ET.SubElement(item, "instances")
             for source in alert.findall("instances/instance"):
@@ -208,17 +208,19 @@ def zap(raw, scope):
                 if uri != site_url:
                     raise ValueError
                 instance = ET.SubElement(instances, "instance")
-                ET.SubElement(instance, "uri").text = uri
+                ET.SubElement(instance, "uri").text = fields.url(source.findtext("uri"), uri)
                 method = source.findtext("method")
                 if method in ("GET", "HEAD", "POST", "PUT", "PATCH", "DELETE", "OPTIONS"):
                     ET.SubElement(instance, "method").text = method
             count += 1
+            item.find("desc").text = item.findtext("alert") + "\nPaths: " + ", ".join(
+                urlsplit(uri.text).path for uri in instances.findall("instance/uri"))
     if not count:
         raise ValueError
     return ET.tostring(out), count
 
 
-def prepare(kind, raw, scope, key):
+def prepare(kind, raw, scope, key, root=None):
     try:
         if kind == "nmap":
             return sanitize(raw, scope)
@@ -226,7 +228,7 @@ def prepare(kind, raw, scope, key):
             hosts = inventory(raw, kind, scope)
             return None, {"tool": kind, "accepted": len(hosts), "hosts": hosts}
         if kind == "gitleaks":
-            payload, count = leaks(raw, key)
+            payload, count = leaks(raw, key, root)
         elif kind == "zap-xml":
             payload, count = zap(raw, scope)
         else:
@@ -237,9 +239,9 @@ def prepare(kind, raw, scope, key):
             if kind in ("nuclei-json", "nuclei-jsonl"):
                 clean, count = nuclei(data, scope, key)
             elif kind == "semgrep":
-                clean, count = semgrep(data, key)
+                clean, count = semgrep(data, LocalFields(root))
             elif kind == "trivy":
-                clean, count = trivy(data, key)
+                clean, count = trivy(data, key, LocalFields(root))
             else:
                 raise ValueError
             payload = json.dumps(clean).encode()
@@ -247,7 +249,8 @@ def prepare(kind, raw, scope, key):
                 payload = b"\n".join(json.dumps(row).encode() for row in clean)
         if not count:
             raise ValueError
-        return payload, {"tool": kind, "accepted": count}
+        return payload, {"tool": kind, "accepted": count, "schema": 2,
+                         "details": snapshot(kind, payload)}
     except (AttributeError, KeyError, TypeError, RecursionError, ET.ParseError,
             DefusedXmlException, LookupError, OverflowError) as exc:
         raise ValueError from exc

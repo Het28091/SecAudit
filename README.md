@@ -72,13 +72,13 @@ Use a non-staff Dojo account with membership in the intended product only. The p
 
 For a new account, start Dojo first and stop the app. Create a separate empty control product with no shared membership. Run service_account.py with the assigned product ID, the control product ID and a new dedicated username as positional arguments. Supply the local administrator token only at the hidden prompt. The helper creates the account with an unretained random password, adds membership, checks product access and denial, then replaces the private app token. Run this while no one is editing memberships. If interrupted, check the new account and membership in Dojo before retrying. Recreate the app container to load the token. Replacing a file does not revoke an administrator credential in Dojo.
 
-POST /projects/{pid}/uploads/{source}/reimport accepts Nmap XML and Gitleaks JSON. Use the original local upload ID as source. A changed file sent as a new upload creates a new test. Reimports check the source project and remote engagement, explicitly disable closure and retain closed decisions. HTTP 502 requires reconciliation before retrying. Coverage remains Unknown.
+POST /projects/{pid}/uploads/{source}/reimport accepts supported finding reports. Use the original local upload ID as source. A changed file sent as a new upload creates a new test. Reimports check the source project and remote engagement, explicitly disable closure and retain closed decisions. HTTP 502 requires reconciliation before retrying. Coverage remains Unknown.
 
 The Python application resolves nginx at startup and limits ordinary Python socket connections to those addresses on the configured port. Restart the app if nginx is assigned a different address. This guard is defense in depth and does not enforce network policy on native code or other containers.
 
 ## Stage 2 Phase B · synthetic compatibility checkpoint
 
-POST the report body to the existing authenticated project uploads endpoint. Set X-SecAudit-Format explicitly. Use application/xml for nmap (default) and zap-xml, text/plain for subfinder-txt and application/json for subfinder-jsonl, nuclei-json, nuclei-jsonl, semgrep, gitleaks and trivy. JSONL contains one object per line. Use the explicit reimport endpoint for Nmap and Gitleaks updates. See fixtures_b.py and test_reports.py for synthetic examples.
+POST the report body to the existing authenticated project uploads endpoint. Set X-SecAudit-Format explicitly. Use application/xml for nmap (default) and zap-xml, text/plain for subfinder-txt and application/json for subfinder-jsonl, nuclei-json, nuclei-jsonl, semgrep, gitleaks and trivy. JSONL contains one object per line. Use the explicit reimport endpoint for updates to the same test. See fixtures_b.py and test_reports.py for synthetic examples.
 
 ### ZAP XML only
 
@@ -92,18 +92,22 @@ SecAudit derives a project-specific HMAC-SHA256 key. Upload identifiers use a se
 
 Gitleaks requires Secret, File, StartLine and RuleID. The full keyed fingerprint in the finding title distinguishes different secret values at the same location. An identical completed upload returns the existing test. Use the original upload ID and explicit reimport route for changed files. Reordering retains existing finding identities. Missing or already masked values cannot establish identity. Do not upload masked input. Use only synthetic fixtures during this phase.
 
-### Report field handling
+### Local report fields and migration
 
-The table describes the outgoing payload or local inventory. DefectDojo controls the final representation. Opaque labels are project-keyed fingerprints. Unlisted free text is discarded. Approved hostnames are scope data and must not contain credentials. Use the original local report to match opaque file and package labels. SecAudit does not store a reverse mapping.
+For the five formats below, start a **fresh baseline in a new project and engagement**. Readable titles and paths change the identity compared with older opaque findings. Old reimport destinations return HTTP 409. Existing tests remain intact. No historical credentials or file names can be recovered from previous labels.
 
-| Format | Kept | Redacted or replaced | Removed or rejected |
-|---|---|---|---|
-| Subfinder text / JSONL | In-scope host, inventory count | Host normalized | Source and other JSON attributes removed. Invalid or excluded names reject inventory |
-| Nmap XML | IPv4, TCP/UDP open port, scan start, numeric version locally | Rebuilt XML, exclusion reasons | Names after scope checks, arguments, scripts, banners, service and OS text |
-| Nuclei JSON / JSONL | HTTP origin, severity, strictly formatted CVE ID | Other template IDs keyed, name generated | URL path, query, fragment, evidence, tags, request and response. Non-HTTP types rejected |
-| ZAP XML | Site and instance origin, numeric plugin ID, risk code, standard HTTP method | Generic alert title, placeholder description and solution | URL path and query, headers, bodies, attack, evidence, references. JSON rejected |
-| Semgrep JSON | Start line, severity, numeric CWE, selected file extensions | Rule and path keyed, message replaced | Source lines, arbitrary metadata, original path and message. Error-bearing reports rejected |
-| Gitleaks JSON | Start line, selected file extensions, recognized credential category | File and rule keyed, secret replaced by a fixed marker, identity keyed | Match, message, author, email, tags, commit, original description and raw secret |
-| Trivy schema 2 JSON | Severity, strictly formatted CVE ID, dotted numeric installed and fixed versions | Package, target, other IDs and configuration title keyed | Source, descriptions, complex version strings and free text. Secret and licence record sections rejected |
+Send an aligned repository root with the optional X-SecAudit-Repo-Root header for absolute source or package paths. SecAudit strips the matching prefix before storage. The root is not stored. Without a match, SecAudit uses a recognized directory such as src or config, falling back to the basename. Use relative input or the same explicit root every time to avoid ambiguous paths. Windows separators are normalized. Parent traversal is rejected.
 
-No automatic closure is requested. Unsupported input must be reviewed separately. These are synthetic compatibility results, not approval to use production reports.
+The authenticated GET /uploads/{id}/report returns a JSON snapshot of the sanitized local details for that upload, including when Dojo is offline. Records follow the input order. This is an upload snapshot, not a live status list. DefectDojo remains authoritative for finding status. GET /uploads/{id} includes both the snapshot and the current Dojo summary. Use the explicit reimport endpoint with the original upload ID and same format for updates. Identical completed submissions can reuse the original result. A fresh upload of changed content creates a separate test.
+
+| Format | Retained locally and forwarded to Dojo | Redacted or omitted |
+|---|---|---|
+| Semgrep JSON | Rule ID, relative path and line. Severity and numeric CWE also go to Dojo | User directories, snippets, messages and arbitrary metadata |
+| Gitleaks JSON | Rule ID, relative path, line and keyed identity reference | Secret, match, email, author, commit and message. Local reference is shortened |
+| Trivy schema 2 JSON | Package name, installed and fixed versions when supplied, CVE, relative target, severity | Free-form vulnerability text, source and remediation snippets. Non-CVE IDs are keyed. Unsupported secret or licence sections are rejected |
+| Nuclei HTTP JSON or JSONL | Template name, path and remediation text. Origin, severity and template identifier also go to Dojo | Query, fragment, headers, cookies, requests, responses and extracted evidence |
+| ZAP XML | Alert name, instance paths and solution text. Origin, risk, plugin ID and standard methods also go to Dojo | Query, fragment, request and response contents, evidence and attack details |
+
+Subfinder and Nmap continue to use their existing inventory and summary routes. No AI client is enabled. Local report fields are not an AI payload. Any later AI integration must use the separate stricter placeholder and approval rules.
+
+Only synthetic fixtures have been tested. Local labels and solution text are untrusted plain text. The sanitizer handles known Gitleaks values, common credential patterns, sensitive path segments and encoded input. It can over-redact or miss unlabelled secrets in arbitrary text. Do not provide real credentials or sensitive hostnames. The JSON snapshot does not render HTML or PDF.

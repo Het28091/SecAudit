@@ -246,6 +246,29 @@ class ApiTests(unittest.TestCase):
         self.assertIn(b"[REDACTED]", sent)
         self.assertNotIn(marker.encode(), sent + self.db.read_bytes() + response.data)
 
+    def test_sanitized_storage_and_local_reports(self):
+        from test_local_fields import cases
+        self.setup_project()
+        replies = self.server.replies.copy()
+        for kind, raw, expected in cases():
+            with self.subTest(kind=kind):
+                self.server.replies = replies.copy()
+                response = self.client.post("/projects/1/uploads", base_url=BASE,
+                                            headers={**HEADERS, "X-SecAudit-Format": kind},
+                                            data=raw, content_type="application/xml" if kind == "zap-xml"
+                                            else "application/json")
+                self.assertEqual(response.status_code, 201)
+                report = self.get(f"/uploads/{response.json['id']}/report")
+                self.assertEqual(report.status_code, 200)
+                self.assertEqual(report.json["details"], response.json["details"])
+                evidence = self.db.read_bytes() + response.data + report.data + self.server.calls[-3][1]
+                for value in ("exampleuser", "PRIVATE_", "opaquePrivate"):
+                    self.assertNotIn(value.encode(), evidence)
+                for field in expected:
+                    self.assertIn(field, str(report.json))
+        self.post("/logout")
+        self.assertEqual(self.get("/uploads/1/report").status_code, 401)
+
     def test_zap_json_blocked_before_send(self):
         self.setup_project()
         response = self.client.post("/projects/1/uploads", base_url=BASE,
