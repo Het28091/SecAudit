@@ -8,7 +8,7 @@ from pathlib import Path
 
 from werkzeug.security import generate_password_hash
 
-from app import create_app
+from app import create_app, outbound_policy
 from dojo import Dojo
 from policy import Scope, domain, sanitize
 
@@ -25,6 +25,19 @@ XML = b"""<nmaprun scanner="nmap" start="1700000000" version="7.95" args="SECRET
 
 
 class PolicyTests(unittest.TestCase):
+    def test_outbound_policy(self):
+        guard = outbound_policy({("192.0.2.1", 8080)})
+        guard("socket.getaddrinfo", ("nginx", 8080))
+        guard("socket.connect", (None, ("192.0.2.1", 8080)))
+        for event, args in [
+            ("socket.getaddrinfo", ("unrelated.invalid", 8080)),
+            ("socket.connect", (None, ("192.0.2.2", 8080))),
+            ("socket.connect", (None, ("192.0.2.1", 443))),
+            ("socket.sendto", (None, ("192.0.2.1", 8080))),
+        ]:
+            with self.assertRaises(PermissionError):
+                guard(event, args)
+
     def test_loopback_report(self):
         raw = (b'<?xml version="1.0"?>\n<!DOCTYPE nmaprun>\n' +
                XML.replace(b'192.0.2.1', b'127.0.0.1').replace(
@@ -168,6 +181,54 @@ class ApiTests(unittest.TestCase):
             self.assertEqual(self.upload(XML.replace(b"192.0.2.1", value)).status_code, 422)
         self.assertEqual(self.upload(XML.replace(b"443", b"70000")).status_code, 422)
         self.assertFalse(self.server.calls)
+
+    def test_partial_reimport(self):
+        self.setup_project()
+        self.server.replies.extend([self.server.replies[1], *self.server.replies])
+        first = self.upload().json
+        path = f"/projects/1/uploads/{first['id']}/reimport"
+        body = XML.replace(b"SECRET", b"FAKE_PRIVATE_VALUE")
+        result = self.post(path, data=body, content_type="application/xml")
+        self.assertEqual(result.status_code, 201)
+        self.assertEqual(first["test"], result.json["test"])
+        endpoint, data, _ = self.server.calls[4]
+        self.assertEqual(endpoint, "/api/v2/reimport-scan/")
+        self.assertIn(b'name="test"\r\n\r\n7', data)
+        for flag in ["close_old_findings", "close_old_findings_product_scope",
+                     "close_old_findings_asset_scope"]:
+            self.assertIn(f'name="{flag}"\r\n\r\nfalse'.encode(), data)
+        self.assertNotIn(b"FAKE_PRIVATE_VALUE", data + result.data + self.db.read_bytes())
+
+    def test_reimport_project_mismatch(self):
+        self.setup_project()
+        self.upload()
+        self.post("/projects", json=dict(PROJECT, engagement=10, name="Different"))
+        response = self.post("/projects/2/uploads/1/reimport", data=XML,
+                             content_type="application/xml")
+        self.assertEqual(response.status_code, 404)
+        self.assertEqual(len(self.server.calls), 3)
+
+    def test_large_synthetic_upload(self):
+        self.setup_project()
+        marker = b"FAKE_PRIVATE_VALUE"
+        raw = XML.replace(b"SECRET", marker).replace(
+            b"<script ", b'<script padding="' + b"x"*1_850_000 + b'" ')
+        with self.assertNoLogs(level="WARNING"):
+            result = self.upload(raw)
+        self.assertEqual(result.status_code, 201)
+        sent = self.server.calls[0][1]
+        self.assertLess(len(sent), 4096)
+        self.assertNotIn(marker, sent + self.db.read_bytes() + result.data)
+
+    def test_reject_non_xml_before_persistence(self):
+        self.setup_project()
+        marker = "FAKE_PRIVATE_VALUE"
+        with self.assertNoLogs(level="WARNING"):
+            response = self.post("/projects/1/uploads", json=[{"Secret": marker}])
+        self.assertEqual(response.status_code, 415)
+        self.assertFalse(self.server.calls)
+        self.assertNotIn(marker.encode(), response.data + self.db.read_bytes())
+        self.assertEqual(self.get("/uploads").json["uploads"], [])
 
     def test_redirect(self):
         self.setup_project()

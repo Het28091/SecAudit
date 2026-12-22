@@ -34,21 +34,33 @@ class Dojo:
         except (requests.RequestException, ValueError, RecursionError) as exc:
             raise DojoError from exc
 
-    def send(self, engagement, xml):
-        result = self.request("POST", "import-scan/", data={
-            "scan_type": "Nmap Scan", "engagement": str(engagement),
+    def send(self, engagement, xml, previous=None):
+        destination = {"engagement": str(engagement)}
+        endpoint = "import-scan/"
+        if previous is not None:
+            self.check_test(previous, engagement)
+            destination = {"test": str(previous), "do_not_reactivate": "true"}
+            endpoint = "reimport-scan/"
+        result = self.request("POST", endpoint, data={
+            "scan_type": "Nmap Scan", **destination,
             "verified": "false", "active": "true", "close_old_findings": "false",
+            "close_old_findings_asset_scope": "false",
             "close_old_findings_product_scope": "false", "auto_create_context": "false",
         }, files={"file": ("report.xml", xml, "application/xml")})
         identifier = result.get("test_id", result.get("test"))
         if type(identifier) is not int or identifier <= 0:
             raise DojoError
+        if previous is not None and identifier != previous:
+            raise DojoError
         return identifier
 
-    def read(self, identifier, engagement):
+    def check_test(self, identifier, engagement):
         test = self.request("GET", f"tests/{identifier}/")
         if test.get("engagement") != engagement or test.get("id") != identifier:
             raise DojoError
+
+    def read(self, identifier, engagement):
+        self.check_test(identifier, engagement)
         result = self.request("GET", "findings/", params={"test": identifier, "limit": 50})
         rows, count = result.get("results"), result.get("count")
         if not isinstance(rows, list) or type(count) is not int or count < len(rows):

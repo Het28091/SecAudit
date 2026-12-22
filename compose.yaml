@@ -42,12 +42,29 @@ services:
     entrypoint: [/wait-for-it.sh, "postgres:5432", "--", /entrypoint-initializer.sh]
   uwsgi:
     <<: *dojo
+    environment:
+      <<: *settings
+      DD_UWSGI_EXTRA_ARGS: "--master --die-on-term"
+    stop_grace_period: 45s
+    healthcheck:
+      test: ["CMD", "python3", "-c", "import http.client; c=http.client.HTTPConnection('127.0.0.1',8081,timeout=3); c.request('GET','/login'); assert c.getresponse().status == 200"]
+      interval: 5s
+      timeout: 5s
+      retries: 12
+      start_period: 30s
     entrypoint: [/entrypoint-uwsgi.sh]
   celeryworker:
     <<: *dojo
     entrypoint: [/entrypoint-celery-worker.sh]
   celerybeat:
     <<: *dojo
+    depends_on:
+      uwsgi: {condition: service_healthy}
+    environment:
+      <<: *settings
+      PYTHONFAULTHANDLER: "1"
+    ulimits:
+      core: 0
     entrypoint: [/entrypoint-celery-beat.sh]
   nginx:
     image: defectdojo/defectdojo-nginx:3.6.200@sha256:9d86cda445362e82030e24e89cac3c78f15c334d06eac7331fbd72b086676bbe
@@ -58,6 +75,8 @@ services:
     volumes: [media:/usr/share/nginx/html/media]
   app:
     build: .
+    stop_signal: SIGINT
+    stop_grace_period: 45s
     networks: [frontend]
     ports: ["127.0.0.1:8090:8090"]
     depends_on: [nginx]

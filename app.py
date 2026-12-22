@@ -1,6 +1,8 @@
 import hashlib
 import json
 import sqlite3
+import socket
+import sys
 from contextlib import closing
 from pathlib import Path
 
@@ -9,6 +11,19 @@ from werkzeug.security import check_password_hash
 
 from dojo import Dojo, DojoError
 from policy import Scope, sanitize
+
+
+def outbound_policy(addresses):
+    """Limit Python client sockets to the Compose proxy resolved at startup."""
+    def guard(event, args):
+        if event == "socket.getaddrinfo" and args[0] != "nginx":
+            raise PermissionError("Unapproved lookup")
+        if event == "socket.connect" and args[1] not in addresses:
+            raise PermissionError("Unapproved connection")
+        if event in {"socket.sendto", "socket.sendmsg", "socket.gethostbyname",
+                     "socket.gethostbyaddr", "socket.getnameinfo"}:
+            raise PermissionError("Unapproved network operation")
+    return guard
 
 
 def create_app(database, key, password_hash, dojo):
@@ -104,14 +119,25 @@ def create_app(database, key, password_hash, dojo):
         return {"uploads": [dict(row) for row in g.db.execute("SELECT * FROM uploads")]}
 
     @app.post("/projects/<int:pid>/uploads")
-    def upload(pid):
+    @app.post("/projects/<int:pid>/uploads/<int:source>/reimport")
+    def upload(pid, source=None):
         if request.mimetype != "application/xml":
             abort(415)
         row = g.db.execute("SELECT * FROM projects WHERE id=?", (pid,)).fetchone()
         if not row:
             abort(404)
+        previous = None
+        if source is not None:
+            original = g.db.execute(
+                "SELECT test FROM uploads WHERE id=? AND project=? AND state='Imported'",
+                (source, pid)).fetchone()
+            if not original or not original["test"]:
+                abort(404)
+            previous = original["test"]
         raw = request.get_data(cache=False)
         xml, info = sanitize(raw, Scope(**json.loads(row["policy"])))
+        if source is not None:
+            info["reimport_of"] = source
         digest = hashlib.sha256(raw).hexdigest()
         del raw
         state = "Pending" if info["accepted"] else "Rejected"
@@ -122,7 +148,7 @@ def create_app(database, key, password_hash, dojo):
         if state == "Rejected":
             return {"id": uid, **info}, 422
         try:
-            test = dojo.send(row["engagement"], xml)
+            test = dojo.send(row["engagement"], xml, previous)
         except DojoError:
             with g.db:
                 g.db.execute("UPDATE uploads SET state='Unconfirmed' WHERE id=?", (uid,))
@@ -144,7 +170,7 @@ def create_app(database, key, password_hash, dojo):
 
 
 if __name__ == "__main__":
-    from waitress import serve
+    from waitress import create_server
 
     def secret(name):
         value = Path("/run/secrets", name).read_text().strip()
@@ -152,6 +178,10 @@ if __name__ == "__main__":
             raise RuntimeError("Missing configuration")
         return value
 
-    serve(create_app("/data/settings.db", secret("session"), secret("password"),
+    allowed = frozenset(row[4] for row in socket.getaddrinfo(
+        "nginx", 8080, type=socket.SOCK_STREAM))
+    server = create_server(create_app("/data/settings.db", secret("session"), secret("password"),
                      Dojo(secret("token"))), host="0.0.0.0", port=8090,
           max_request_body_size=2_000_001, inbuf_overflow=2_100_000)
+    sys.addaudithook(outbound_policy(allowed))
+    server.run()
