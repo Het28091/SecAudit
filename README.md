@@ -65,3 +65,13 @@ See [verification](VERIFICATION.md) for outstanding work.
 ## Licence
 
 SecAudit is licensed under the [Apache License, Version 2.0](LICENSE).
+
+## Stage 2 Phase A operating notes
+
+Use a non-staff Dojo account with membership in the intended product only. The pinned version grants product members edit rights as well as import and read access. Use separate products where project-level isolation is needed. Never install the admin token in the application.
+
+For a new account, start Dojo first and stop the app. Create a separate empty control product with no shared membership. Run service_account.py with the assigned product ID, the control product ID and a new dedicated username as positional arguments. Supply the local administrator token only at the hidden prompt. The helper creates the account with an unretained random password, adds membership, checks product access and denial, then replaces the private app token. Run this while no one is editing memberships. If interrupted, check the new account and membership in Dojo before retrying. Recreate the app container to load the token. Replacing a file does not revoke an administrator credential in Dojo.
+
+POST /projects/{pid}/uploads/{source}/reimport takes the existing supported XML format. Use the original local upload ID as source. A fresh upload still creates a new test. Reimports check the source project and remote engagement, explicitly disable closure and retain closed decisions. HTTP 502 requires reconciliation before retrying. Coverage remains Unknown.
+
+The Python application resolves nginx at startup and limits ordinary Python socket connections to those addresses on the configured port. Restart the app if nginx is assigned a different address. This guard is defense in depth and does not enforce network policy on native code or other containers.
