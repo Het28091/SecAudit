@@ -18,3 +18,7 @@ Windows 11, WSL 2 docker-desktop, Linux Engine 29.10.2, Compose 5.8.1, DefectDoj
 * docker stats sampled roughly every two seconds across the project. Pre-import idle about 994 MiB, observed maximum 1085.78 MiB. Excludes Docker Desktop and WSL overhead. Short spikes may be missed. Starting with empty Docker storage, docker system df showed 2.124 GB images, 83.63 MB volumes, 421.9 kB writable containers and 208.7 MB build cache with shared layers. No physical VHD measurement.
 * First setup took about 142 seconds including downloads, manual fixes and provisioning. Warm docker compose up -d --no-build to Dojo HTTP 200 and protected API HTTP 401 took 18.86 seconds. Celery Beat initially exited 139 during its startup check. Manual restart succeeded and the next stack start worked. During deliberate stops app exited 137 and uWSGI 30. Shutdown behavior and the initial crash remain unresolved.
 * Trial used the newly provisioned local administrator API token. Replace with a restricted token before regular use. Services stopped with volumes preserved. Remote CI and Linux host acceptance are separate. No production claim.
+
+## Owner acceptance
+
+The owner accepted Stage 1 after the Windows trial. The startup crash, shutdown codes, restricted service account and partial reimport closure test remain open for Stage 2 planning.

@@ -61,3 +61,7 @@ On Linux x86-64 use the same Compose file, python3.14 and the bin directory of e
 * DefectDojo owns findings. SQLite holds project rules, engagement mapping, upload hash, timing, import state, test ID and rejection metadata. The first 50 findings return IDs, severity and Needs review only. Check truncated and total. No automatic closure is requested. No status or coverage conclusions are inferred.
 
 See [verification](VERIFICATION.md) for outstanding work.
+
+## Licence
+
+SecAudit is licensed under the [Apache License, Version 2.0](LICENSE).
