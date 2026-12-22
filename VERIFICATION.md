@@ -35,3 +35,28 @@ Windows 11, Docker Desktop Linux engine 29.10.2, pinned Dojo 3.6.200. Live exerc
 * Local commands included python -m unittest (22 passed), pip check (passed), pip-audit -r requirements.txt (no known advisories), docker compose config --quiet and git diff --check. GitHub CI not run at this local checkpoint.
 * Live synthetic load before the socket guard was added: 1,864,176 bytes, 120 records and a large ignored script field. HTTP 201 in 1.144 seconds including first readback, with 120 active records verified separately. Peak sampled memory.current across seven containers was 1,229.05 MiB, including 58.99 MiB peak for app alone. About 100 ms between samples, nearest timestamp alignment. Includes cgroup cache and sampling overhead, excludes host and WSL overhead. A byte-size test, not a high finding-count benchmark.
 * Random synthetic marker absent from seven service logs, returned findings and upload history. Unit tests checked sanitized multipart content and local database bytes. Unsupported JSON carrying a fake secret returned 415 with no persistence or outbound calls. Actual Gitleaks redaction remains a later format-specific gate. Report unsupported formats and propose an explicit adapter before proceeding. Never silently drop data.
+
+## Stage 2 Phase B · 22 December 2026 · source a93bc81
+
+The owner accepted Phase A with the Celery Beat risk open. GitHub Actions run 51098032556 passed all nine steps for 3bc349e before any token change. The local administrator token returned 200 before deletion, 403 after deletion and zero corresponding token records remained. Restricted account read returned 200, five prior synthetic findings were accessible through SecAudit and the unrelated product returned 404. Beat ran with no restart in this trial. All containers exited 0 on stop.
+
+The following are individual synthetic upload results through SecAudit into DefectDojo 3.6.200. Repeated direct parser checks are excluded from these counts.
+
+| Format | Input | Observed |
+|---|---:|---|
+| Gitleaks JSON | 3 | 3 findings with redaction |
+| Subfinder text and JSONL | 2 each | 2 inventory hosts each, no Dojo submission |
+| Nmap XML | 1 host, 2 ports | 2 findings |
+| Nuclei JSON array and JSONL | 2 each | 2 findings each |
+| ZAP XML | 2 alerts | 2 findings |
+| ZAP JSON | 2 alerts | 0 findings. Native HTTP 400 left an empty Dojo test. SecAudit returns 415 before submission. |
+| Semgrep JSON | 2 | 2 findings |
+| Trivy JSON | 1 dependency, 1 configuration | 2 findings |
+
+A separate two-record Gitleaks collision test produced one finding with two occurrences and a count warning. Original secret distinctions cannot be recovered. No unexplained count losses in these samples. These checks do not establish compatibility with all vendor versions, optional sections or field fidelity.
+
+Gitleaks minimization tests ran first. A fake marker was checked against serialized multipart output, local SQLite bytes, captured debug logs, live upload metadata, findings readback and seven service logs. An initial new test prohibited even ordinary HTTP debug lines. Corrected it to check captured lines for the marker. Final python -m unittest passed 28 tests. pip check, pip-audit -r requirements.txt, Compose validation and git diff --check passed.
+
+Live benchmark used fake_leaks(3000, marker) with a fresh 25-character synthetic marker. Timed authenticated project POST through first readback with time.monotonic. Input 1,131,783 bytes, HTTP 201 in 15.77 seconds. Independently paged 30 batches of 100 and verified 3,000 distinct IDs in the same test. Full pagination excluded from timing. Peak sampled sum of seven cgroup memory.current values was 1,542.38 MiB, including cache and measurement processes, excluding Windows and WSL overhead. Samples approximately every 200 ms with nearest timestamp alignment. Short peaks may be missed. Earlier adapter-only run with a shorter marker took 15.24 seconds and peaked at 1,427.90 MiB.
+
+No real report was used. Synthetic tests and volumes were retained. No Phase C work started.

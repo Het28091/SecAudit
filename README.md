@@ -75,3 +75,11 @@ For a new account, start Dojo first and stop the app. Create a separate empty co
 POST /projects/{pid}/uploads/{source}/reimport takes the existing supported XML format. Use the original local upload ID as source. A fresh upload still creates a new test. Reimports check the source project and remote engagement, explicitly disable closure and retain closed decisions. HTTP 502 requires reconciliation before retrying. Coverage remains Unknown.
 
 The Python application resolves nginx at startup and limits ordinary Python socket connections to those addresses on the configured port. Restart the app if nginx is assigned a different address. This guard is defense in depth and does not enforce network policy on native code or other containers.
+
+## Stage 2 Phase B · synthetic compatibility checkpoint
+
+POST the report body to the existing authenticated project uploads endpoint. Set X-SecAudit-Format explicitly. Use application/xml for nmap (default) and zap-xml, text/plain for subfinder-txt and application/json for subfinder-jsonl, nuclei-json, nuclei-jsonl, semgrep, gitleaks and trivy. JSONL contains one object per line. Reimport remains Nmap-only. See fixtures_b.py and test_reports.py for synthetic examples.
+
+This is a limited compatibility build. Use synthetic data only. Gitleaks supports current array records with File, RuleID and StartLine. File and rule identifiers become opaque labels. Match, message, author, email, snippet and secret contents are omitted. Distinct credentials at the same location can group together. Other adapters minimize free text, paths, version details, query strings and request/response evidence. These losses limit remediation detail. Only approved host identities should appear in host fields. The adapters do not guarantee removal of secrets disguised as hostnames. Subfinder inventory remains in local project metadata.
+
+Nuclei supports the tested HTTP subset. Trivy supports schema 2 Results with dependency and configuration entries. Secret and licence sections are rejected. Semgrep supports the tested results structure. ZAP JSON is rejected before forwarding because the pinned Dojo parser accepts XML only. Proposed follow-up for approval is a field-by-field ZAP JSON to minimized XML adapter with alert and instance reconciliation. No automatic conversion is enabled.
