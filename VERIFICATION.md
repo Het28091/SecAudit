@@ -141,3 +141,11 @@ A new synthetic project and engagement had zero tests before and after preview. 
 The live import preceded the final metadata and service-label refinements. The rebuilt 6a91d93 app rechecked all seven JSON exports for equality, coverage and readback without a second send. The private snapshots showed 94 uploads and 12,222 findings after the approved batch. All original rows and revision maps still matched. Beat showed zero restarts. All Compose containers exited 0 and were retained.
 
 Final local checks passed with 63 tests via python -m unittest, pip check, pip-audit -r requirements.txt, Compose validation, Docker app build and staged diff check. Live test exports and backup files remain outside Git.
+
+## Stage 3A · owner workspace, 23 December 2026
+
+Source ccd12e6 based on main d42d321. Windows, Python 3.14.0. 66 unittest cases passed. pip check, pip-audit -r requirements.txt, Compose config validation, final Docker build, offline image module import and packaged asset presence checks passed. Unit coverage includes stale previews and editors, blocked edits, unchanged prior uploads and authentication.
+
+Ran checks/browser_3a.py via Playwright 1.66.1 and Chromium 160.0.8195.19 against a temporary Flask server with a separate SQLite fixture. Verified failed and successful login, two-step test project creation, project switching, scope review and persistence, rejection of invalid input, light/dark/system theme changes, mobile width, logout and protected access after logout. No page script errors. Screenshots were saved outside Git. The three Home examples are synthetic local rows. Live volumes were never mounted in the trial. Live DefectDojo integration and other browser engines were not tested.
+
+3B is pending approval. No merge.
