@@ -22,3 +22,122 @@ Windows 11, WSL 2 docker-desktop, Linux Engine 29.10.2, Compose 5.8.1, DefectDoj
 ## Owner acceptance
 
 The owner accepted Stage 1 after the Windows trial. The startup crash, shutdown codes, restricted service account and partial reimport closure test remain open for Stage 2 planning.
+
+## Stage 2 Phase A · 22 December 2026 · implementation 68dceb3
+
+Windows 11, Docker Desktop Linux engine 29.10.2, pinned Dojo 3.6.200. Live exercises used synthetic records only. No real reports were required. No Phase B imports implemented.
+
+* S2-01: Waitress now receives SIGINT and uWSGI runs its master with termination handling. Four Compose stops reported exit 0 on all services. Three warm starts succeeded, with persistent data. All services stopped at handoff.
+* S2-02: The prior exit 139 occurred during the Django startup check. Beat now waits for the HTTP readiness check, enables Python fault traces and disables core dumps. The initial start and three restarts succeeded. The original native crash could not be reproduced and its cause remains unknown. No clean-volume cold install repeated.
+* S2-03: Provisioned a non-staff, non-superuser account via local REST. Initial user creation returned 400 for missing email and then password validation. Corrected inputs and resumed after successful creation. The account could read its assigned product and import and reimport. A control product visible to the administrator returned 404 to the service. Replaced the application token and recreated the container. No administrator token revocation performed. Product membership includes edit rights. The final bootstrap helper was not repeated end to end on a second account.
+* S2-04: Explicit false closure flags on import and reimport. Five synthetic findings followed by three in the same test returned 201 and retained exactly the same five active IDs. Repeated twice with the socket guard active, including after restart. The guard applies to SecAudit requests only. No global change to independent Dojo clients.
+* S2-05: Verified only two loopback publications, internal storage network and app on frontend alone. In-container Python guard allowed the configured Dojo proxy and blocked unrelated lookup, database lookup and a different destination. No whole-host firewall guarantee.
+* Local commands included python -m unittest (22 passed), pip check (passed), pip-audit -r requirements.txt (no known advisories), docker compose config --quiet and git diff --check. GitHub CI not run at this local checkpoint.
+* Live synthetic load before the socket guard was added: 1,864,176 bytes, 120 records and a large ignored script field. HTTP 201 in 1.144 seconds including first readback, with 120 active records verified separately. Peak sampled memory.current across seven containers was 1,229.05 MiB, including 58.99 MiB peak for app alone. About 100 ms between samples, nearest timestamp alignment. Includes cgroup cache and sampling overhead, excludes host and WSL overhead. A byte-size test, not a high finding-count benchmark.
+* Random synthetic marker absent from seven service logs, returned findings and upload history. Unit tests checked sanitized multipart content and local database bytes. Unsupported JSON carrying a fake secret returned 415 with no persistence or outbound calls. Actual Gitleaks redaction remains a later format-specific gate. Report unsupported formats and propose an explicit adapter before proceeding. Never silently drop data.
+
+## Stage 2 Phase B · 22 December 2026 · source a93bc81
+
+The owner accepted Phase A with the Celery Beat risk open. GitHub Actions run 51098032556 passed all nine steps for 3bc349e before any token change. The local administrator token returned 200 before deletion, 403 after deletion and zero corresponding token records remained. Restricted account read returned 200, five prior synthetic findings were accessible through SecAudit and the unrelated product returned 404. Beat ran with no restart in this trial. All containers exited 0 on stop.
+
+The following are individual synthetic upload results through SecAudit into DefectDojo 3.6.200. Repeated direct parser checks are excluded from these counts.
+
+| Format | Input | Observed |
+|---|---:|---|
+| Gitleaks JSON | 3 | 3 findings with redaction |
+| Subfinder text and JSONL | 2 each | 2 inventory hosts each, no Dojo submission |
+| Nmap XML | 1 host, 2 ports | 2 findings |
+| Nuclei JSON array and JSONL | 2 each | 2 findings each |
+| ZAP XML | 2 alerts | 2 findings |
+| ZAP JSON | 2 alerts | 0 findings. Native HTTP 400 left an empty Dojo test. SecAudit returns 415 before submission. |
+| Semgrep JSON | 2 | 2 findings |
+| Trivy JSON | 1 dependency, 1 configuration | 2 findings |
+
+A separate two-record Gitleaks collision test produced one finding with two occurrences and a count warning. Original secret distinctions cannot be recovered. No unexplained count losses in these samples. These checks do not establish compatibility with all vendor versions, optional sections or field fidelity.
+
+Gitleaks minimization tests ran first. A fake marker was checked against serialized multipart output, local SQLite bytes, captured debug logs, live upload metadata, findings readback and seven service logs. An initial new test prohibited even ordinary HTTP debug lines. Corrected it to check captured lines for the marker. Final python -m unittest passed 28 tests. pip check, pip-audit -r requirements.txt, Compose validation and git diff --check passed.
+
+Live benchmark used fake_leaks(3000, marker) with a fresh 25-character synthetic marker. Timed authenticated project POST through first readback with time.monotonic. Input 1,131,783 bytes, HTTP 201 in 15.77 seconds. Independently paged 30 batches of 100 and verified 3,000 distinct IDs in the same test. Full pagination excluded from timing. Peak sampled sum of seven cgroup memory.current values was 1,542.38 MiB, including cache and measurement processes, excluding Windows and WSL overhead. Samples approximately every 200 ms with nearest timestamp alignment. Short peaks may be missed. Earlier adapter-only run with a shorter marker took 15.24 seconds and peaked at 1,427.90 MiB.
+
+No real report was used. Synthetic tests and volumes were retained. No Phase C work started.
+
+## Phase B revision · 22 December 2026 · source e40192c
+
+Pending owner review. This supersedes the earlier Gitleaks grouping limitation for new keyed imports. ZAP XML is the only supported ZAP format. No JSON conversion.
+
+* Windows Docker Desktop with pinned DefectDojo 3.6.200 and restricted account. Generated reports only. Two different fake values shared the same file, rule and line. Live HTTP 201 returned two active findings, two distinct titles and no duplicates. Exact replay returned 200 with the same IDs. Reversed order on the explicit reimport route returned 201 against the original test with both IDs unchanged, two active and zero duplicates.
+* Checked fake values and unkeyed SHA-256 representations against test database bytes, request bodies and readback. Inspected returned records, upload history and seven container logs for markers. No markers detected. Tested wrong-key startup rejection and legacy upload migration. Prior backups and pre-upgrade remote findings were not rewritten.
+* Subfinder text and JSONL returned two inventory hosts each. Nmap returned two port records from one host. Nuclei JSON and JSONL, ZAP XML, Semgrep and Trivy each returned two findings from two inputs. ZAP JSON returned 415 with XML export help. Checked representative retained fields including CVE IDs, ZAP plugin ID, Semgrep CWE and file extension, and Trivy fixed version. See README for omitted fields.
+* 3,000 synthetic Gitleaks findings (1,131,783 bytes) through the app returned HTTP 201 in 15.36 s through initial readback. Same seven-container sampling method as above, peak 1,461.71 MiB. All 3,000 unique finding IDs verified by subsequent pagination. Celery Beat had zero restarts during this trial. All services stopped with exit 0.
+* python -m unittest passed 32 tests after fixing a Windows cleanup error from an open SQLite test connection. pip check, pip-audit -r requirements.txt, docker compose config --quiet and git diff --check passed. No Phase C work or merge.
+
+## Phase B local field revision · source 72fec63 · 22 December 2026
+
+Pending owner acceptance. Synthetic cases only on Windows Docker Desktop, DefectDojo 3.6.200, restricted account. Start a fresh baseline in a separate project and engagement for the five changed tools. Older identities cannot safely be reconciled by reimport. No changes to old findings.
+
+* Tested Gitleaks (two different credentials at one location), Semgrep, Trivy, Nuclei JSON and JSONL and ZAP XML (one record each). All six imports and six explicit reimports with changed serialization returned 201. Finding ID sets were unchanged for every repeat. The separate Gitleaks replay and reorder check also preserved two IDs with zero duplicate flags.
+* Compared synthetic fields against Dojo findings, SQLite and authenticated JSON reports. Dojo adjusted title capitalization, so the sanitized names also appear in the Nuclei and ZAP descriptions. The final comparison reported no missing expected values or tested private markers in readback. The query marker was absent from container logs. All six local reports returned HTTP 200 with Dojo stopped.
+* python -m unittest passed 36 tests. Earlier local runs exposed an extension lost during masking and a malformed pattern during development. Both were corrected. pip check, pip-audit -r requirements.txt, docker compose config --quiet and git diff --check passed. Every container exited 0. No provider requests, Phase C or merge.
+* The tested cases do not prove detection of every arbitrary embedded credential. Relative paths without an explicit root may be shortened. Reports are authenticated local JSON snapshots, separate from provider input. See the README for field and migration details.
+
+## Phase C · implementation a4f54d7 · 22 December 2026
+
+The owner accepted Phase B and the fresh baseline requirement. Phase C remains pending review. Branch codex/stage-2-imports. Windows 11, Docker Desktop Linux containers and pinned DefectDojo 3.6.200. Used only generated data with two explicitly confirmed batches in separate empty engagements. No previous engagement or volume was deleted.
+
+* Both Semgrep baseline previews reported one accepted, zero excluded, zero rejected. Dojo had zero tests before confirmation. The confirmed request returned 201 and one active record. The sanitized message and fix reached the Dojo description and mitigation. Both repeat previews reported one unchanged and zero new. Both repeats reused the original test and preserved the full finding response. No fake marker was detected in the inspected service logs.
+* Both disruption previews reported 3,000 accepted, zero excluded and zero rejected. Each time we waited for a second test to appear while the client request was still pending, then stopped the Dojo web container with a zero-second grace period. SecAudit returned 502 and recorded Unconfirmed. After restart the full serialized original finding matched the pre-interruption digest and remained active. Both new tests were empty. The tests, upload history and uncertainty flags were preserved. No automatic rollback of a remote test is claimed.
+* The first interruption left one 696,796-byte temporary Django upload. Verified an exact match to regenerated sanitized synthetic content before removing only that file. Moved the Dojo temporary upload directory to a dedicated tmpfs. The second run observed zero files after success, one during the interrupted transfer and zero after container restart. SecAudit restart invalidated an outstanding preview (404). Cancellation returned 204 and did not change the remote test count. Celery Beat had zero restarts. All containers stopped with exit 0.
+* The disruption trials preceded final preview timer, CLI and validation refinements. Rebuilt the final app and verified live cancellation. The local suite passed 44 tests via python -m unittest -v. pip check, pip-audit -r requirements.txt, docker compose config --quiet and git diff --check passed. Mixed preview, session binding, expiry, single use, no pre-confirmation writes, redaction, append-only failure and retry blocking have local regression coverage.
+* No Phase D work or merge. A remote interruption may leave a new test with partial records. Unconfirmed projects remain blocked for manual review. The previous baseline is never a write destination.
+## Stage 2 Phase C follow-up, owner review pending
+
+Implementation 772b172 on Windows, Python 3.14.0, Docker Desktop Compose. Synthetic records only.
+
+* 51 tests passed with python -m unittest. pip check, pip-audit -r requirements.txt, docker compose config --quiet and git diff --cached --check passed.
+* Live rebuilt app returned HTTP 200 for the mixed Nmap preview. One accepted, one explicitly excluded, one rejected as an invalid host. Dedicated engagement test count stayed at zero. No import confirmation or remote submission.
+* Live read-only reconciliation returned HTTP 200 on both interrupted imports. Each showed one unverified candidate test with zero findings against 3,000 expected records. Both remain Unconfirmed. No retry, discard, link or deletion on the live data. Beat reported zero restarts. All eight containers showed exit 0 after stop.
+* Isolated HTTP fixture tests covered retry with one original and one added identity, discard followed by another update, linking without resending, missing confirmation, abandoning a retry, stale evidence and late inactive findings. Revision tests changed and reverted Semgrep and Nuclei severity, ZAP solution and Trivy fixed version. Each retained three local versions under one identity with no subsequent remote write.
+* No live mutation test of recovery or revision history. A worker can still finish after inspection. Verify processing has ended before deciding. Historical candidates require manual verification. The local history is separate from the initial DefectDojo field values. Phase C remains open.
+
+## Phase C live recovery and revisions, 23 December 2026
+
+Windows Docker Desktop with synthetic data only. Mixed confirmation and retry ran on c1087c6. Current views, change and revert used the rebuilt app with 512c60e. Owner confirmed each batch separately.
+
+* Mixed preview 1 accepted / 1 excluded / 1 rejected. Sanitized XML had one host. HTTP 201, one test and one active 443/TCP finding for the expected synthetic address. Endpoint lookup returned 404. Confirmed host and port from the finding description and checked the excluded address was absent. No network capture was used.
+* One interrupted attempt had a prior stopped web process, no active worker task and an empty candidate. Rechecked the evidence and confirmed retry with 3,000 / 0 / 0. HTTP 201. All 30 pages yielded 3,000 unique active IDs, 3,000 expected rule and line pairs and zero duplicate flags. Original finding unchanged, empty test preserved. The other attempt remains Unconfirmed.
+* Repeat preview initially timed out after 100 seconds. Waitress tried to spill a large response to the read-only filesystem. Bounded response chunks and reduced the output buffer watermark. Live repeat succeeded with 3,000 unchanged and zero new. No second batch submitted.
+* Change and revert each previewed 1 / 0 / 0 with one changed and zero new. Both returned 201. Local list, priority and JSON report each had 3,001 identities. ERROR ranked first with revised fix, then WARNING with original fix. The original legacy snapshot has no stored severity. Both new versions remain in history. The original remote ID, active flag, Medium severity, mitigation and engagement test count stayed unchanged.
+* Python 3.14.0 on Windows passed 53 tests, pip check, pip-audit, Compose validation and diff checks. Beat had zero restarts. All containers stopped with exit 0, including the separately started rebuilt app. No removal or merge. Backup requirements documented, restore exercise not performed.
+
+## Stage 2 Phase D · scoped coverage
+
+Phase C accepted by the owner. DefectDojo retains original field values. Stage 5 must verify backup restoration of local history and associated data. This remains NOT TESTED.
+
+Implementation 1415d3e on Windows with Python 3.14.0. Local python -m unittest passed 59 tests after isolating the expiry test clock from session expiry and explicitly closing its temporary SQLite connection on Windows. pip check, pip-audit -r requirements.txt, Docker Compose config, Docker app image build and staged diff checks passed. Synthetic HTTP fixture and isolated SQLite tests only. The real stack stayed stopped. Existing uploads including 83 were not modified.
+
+* Verified evidence rules for all seven tools, empty results, failed and partial runs, future and stale times, unconfirmed imports, legacy evidence, exact manual scope and explicit labels.
+* Synthetic report for documentation address 192.0.2.1 produced Tested for 443/tcp and 80/tcp only. The returned project matrix left the other six tools Not tested. No safety conclusion follows.
+* Coverage reads made zero HTTP requests with an endpoint 404 queued. The earlier endpoint-detail failure remains unexplained beyond the documented lookup limitations. No live coverage migration or restore test was performed.
+* Phase D pending owner review. No Phase E work or merge.
+
+## Stage 2 Phase E · Windows live acceptance, 23 December 2026
+
+See [Stage 2 scorecard](STAGE2.md). Started from 849be0d. Windows Python 3.14.0, Docker Desktop Linux containers, DefectDojo 3.6.200. Before startup, archived the four stopped volumes with read-only mounts, copied private configuration including fingerprint key and captured SQLite separately outside Git. Verified private files against originals, checked the archive database against the independent copy, ran SQLite integrity checks and verified the checksum manifest. No restore attempted.
+
+The migration created the attestations table. All 87 original upload rows compared equal, including upload 83 Unconfirmed. Compared the complete retrievable local revision maps (3,015 identities and 3,017 versions, identified by upload and finding) and 12,215 PostgreSQL finding IDs, test associations and active flags before and after migration. No differences. Untracked older records were compared as upload rows, not counted as reconstructed history.
+
+A new synthetic project and engagement had zero tests before and after preview. The owner confirmed all seven matching previews. Each was rechecked before submission. All returned HTTP 201. Counts are records, except Nmap uses hosts.
+
+| Format | Accepted / excluded / rejected | Dojo active findings | Coverage | JSON rows |
+|---|---|---|---|---|
+| Nmap XML | 1 / 0 / 0 | 1 | Tested for two listed TCP ports | 1 |
+| Subfinder text | 1 / 0 / 0 | Local inventory | Unknown | 1 |
+| Gitleaks JSON | 2 / 0 / 0 | 2 | Unknown | 2 |
+| Semgrep JSON | 1 / 0 / 0 | 1 | Unknown | 1 |
+| Trivy JSON | 1 / 0 / 0 | 1 | Unknown | 1 |
+| Nuclei JSON | 1 / 0 / 0 | 1 | Unknown | 1 |
+| ZAP XML | 1 / 0 / 0 | 1 | Unknown | 1 |
+
+The live import preceded the final metadata and service-label refinements. The rebuilt 6a91d93 app rechecked all seven JSON exports for equality, coverage and readback without a second send. The private snapshots showed 94 uploads and 12,222 findings after the approved batch. All original rows and revision maps still matched. Beat showed zero restarts. All Compose containers exited 0 and were retained.
+
+Final local checks passed with 63 tests via python -m unittest, pip check, pip-audit -r requirements.txt, Compose validation, Docker app build and staged diff check. Live test exports and backup files remain outside Git.

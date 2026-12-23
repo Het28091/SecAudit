@@ -8,7 +8,7 @@ from pathlib import Path
 
 from werkzeug.security import generate_password_hash
 
-from app import create_app
+from app import create_app, outbound_policy
 from dojo import Dojo
 from policy import Scope, domain, sanitize
 
@@ -25,6 +25,19 @@ XML = b"""<nmaprun scanner="nmap" start="1700000000" version="7.95" args="SECRET
 
 
 class PolicyTests(unittest.TestCase):
+    def test_outbound_policy(self):
+        guard = outbound_policy({("192.0.2.1", 8080)})
+        guard("socket.getaddrinfo", ("nginx", 8080))
+        guard("socket.connect", (None, ("192.0.2.1", 8080)))
+        for event, args in [
+            ("socket.getaddrinfo", ("unrelated.invalid", 8080)),
+            ("socket.connect", (None, ("192.0.2.2", 8080))),
+            ("socket.connect", (None, ("192.0.2.1", 443))),
+            ("socket.sendto", (None, ("192.0.2.1", 8080))),
+        ]:
+            with self.assertRaises(PermissionError):
+                guard(event, args)
+
     def test_loopback_report(self):
         raw = (b'<?xml version="1.0"?>\n<!DOCTYPE nmaprun>\n' +
                XML.replace(b'192.0.2.1', b'127.0.0.1').replace(
@@ -99,12 +112,21 @@ class ApiTests(unittest.TestCase):
         self.addCleanup(tmp.cleanup)
         self.db = Path(tmp.name) / "test.db"
         dojo = Dojo("fake", f"http://127.0.0.1:{self.server.server_port}")
-        app = create_app(self.db, "test-key", self.hashed, dojo)
+        app = create_app(self.db, "test-key", self.hashed, dojo, bytes(32))
         app.testing = True
         self.client = app.test_client()
 
     def post(self, path, **kwargs):
-        return self.client.post(path, headers=HEADERS, base_url=BASE, **kwargs)
+        return self.confirmed_post(path, headers=HEADERS, base_url=BASE, **kwargs)
+
+    def confirmed_post(self, path, **kwargs):
+        before = len(self.server.calls)
+        response = self.client.post(path, **kwargs)
+        if response.is_json and "preview" in response.json:
+            self.assertEqual(len(self.server.calls), before)
+            return self.client.post("/imports/confirm", headers=HEADERS, base_url=BASE,
+                                    json={"preview": response.json["preview"], "confirm": True})
+        return response
 
     def get(self, path):
         return self.client.get(path, base_url=BASE)
@@ -123,6 +145,58 @@ class ApiTests(unittest.TestCase):
         self.assertEqual(len(self.get("/projects").json["projects"]), 1)
         self.post("/logout")
         self.assertEqual(self.get("/uploads").status_code, 401)
+
+    def test_preview_is_local_one_use_and_bound_to_session(self):
+        self.setup_project()
+        raw = XML.replace(b"</nmaprun>", b"<host/></nmaprun>")
+        p = self.client.post("/projects/1/uploads", base_url=BASE, headers=HEADERS,
+                             data=raw, content_type="application/xml").json
+        self.assertEqual(p["counts"], dict(accepted=1, excluded=1, rejected=1))
+        self.assertEqual(p["excluded"][0]["reason"], "Explicit exclusion")
+        self.assertTrue(p["rejected"][0]["reason"])
+        self.assertEqual(self.get("/uploads").json["uploads"], [])
+        ticket = {"preview": p["preview"]}
+        self.assertEqual(self.post("/imports/confirm", json=ticket).status_code, 400)
+        ticket["confirm"] = True
+        other = self.client.application.test_client()
+        other.post("/login", base_url=BASE, headers=HEADERS, json={"password":"test-only"})
+        self.assertEqual(other.post("/imports/confirm", base_url=BASE, headers=HEADERS,
+                                    json=ticket).status_code, 404)
+        self.assertFalse(self.server.calls)
+        self.assertEqual(self.post("/imports/confirm", json=ticket).status_code, 201)
+        self.assertEqual(self.post("/imports/confirm", json=ticket).status_code, 404)
+        self.assertEqual(len(self.server.calls), 3)
+
+    def test_cancel_and_expiry(self):
+        from unittest.mock import patch
+        self.setup_project()
+        for cancel in (True, False):
+            p = self.client.post("/projects/1/uploads", base_url=BASE, headers=HEADERS,
+                                 data=XML, content_type="application/xml").json
+            ticket = {"preview": p["preview"], "confirm": True}
+            if cancel:
+                self.assertEqual(self.post("/imports/cancel", json=ticket).status_code, 204)
+            with patch("app.time.monotonic", return_value=10**12):
+                self.assertEqual(self.post("/imports/confirm", json=ticket).status_code,
+                                 404 if cancel else 410)
+        self.assertFalse(self.server.calls)
+        self.assertFalse(self.get("/uploads").json["uploads"])
+
+    def test_failed_delta_preserves_existing(self):
+        self.setup_project()
+        self.upload()
+        before = self.get("/uploads").json["uploads"][0]
+        self.server.replies = [(503, {})]
+        body = XML.replace(b"443", b"444")
+        path = "/projects/1/uploads/1/reimport"
+        self.assertEqual(self.post(path, data=body, content_type="application/xml").status_code, 502)
+        endpoint, data, _ = self.server.calls[-1]
+        self.assertEqual(endpoint, "/api/v2/import-scan/")
+        self.assertNotIn(b'name="test"', data)
+        self.assertIn(b'name="close_old_findings"\r\n\r\nfalse', data)
+        self.assertEqual(self.get("/uploads").json["uploads"][0], before)
+        self.assertEqual(self.post(path, data=body, content_type="application/xml").status_code, 409)
+        self.assertEqual(len(self.server.calls), 4)
 
     def test_cross_origin(self):
         for headers in [{}, dict(HEADERS, Origin="http://evil.test")]:
@@ -169,6 +243,153 @@ class ApiTests(unittest.TestCase):
         self.assertEqual(self.upload(XML.replace(b"443", b"70000")).status_code, 422)
         self.assertFalse(self.server.calls)
 
+    def test_partial_reimport(self):
+        self.setup_project()
+        self.server.replies.extend(self.server.replies[1:])
+        first = self.upload().json
+        path = f"/projects/1/uploads/{first['id']}/reimport"
+        body = XML.replace(b"SECRET", b"FAKE_PRIVATE_VALUE")
+        result = self.post(path, data=body, content_type="application/xml")
+        self.assertEqual(result.status_code, 201)
+        self.assertEqual(first["test"], result.json["test"])
+        self.assertEqual(result.json["unchanged"], 1)
+        self.assertEqual(len([x for x in self.server.calls if x[1]]), 1)
+        _, data, _ = self.server.calls[0]
+        for flag in ["close_old_findings", "close_old_findings_product_scope",
+                     "close_old_findings_asset_scope"]:
+            self.assertIn(f'name="{flag}"\r\n\r\nfalse'.encode(), data)
+        self.assertNotIn(b"FAKE_PRIVATE_VALUE", data + result.data + self.db.read_bytes())
+
+    def test_reimport_project_mismatch(self):
+        self.setup_project()
+        self.upload()
+        self.post("/projects", json=dict(PROJECT, engagement=10, name="Different"))
+        response = self.post("/projects/2/uploads/1/reimport", data=XML,
+                             content_type="application/xml")
+        self.assertEqual(response.status_code, 404)
+        self.assertEqual(len(self.server.calls), 3)
+
+    def test_large_synthetic_upload(self):
+        self.setup_project()
+        marker = b"FAKE_PRIVATE_VALUE"
+        raw = XML.replace(b"SECRET", marker).replace(
+            b"<script ", b'<script padding="' + b"x"*1_850_000 + b'" ')
+        with self.assertNoLogs(level="WARNING"):
+            result = self.upload(raw)
+        self.assertEqual(result.status_code, 201)
+        sent = self.server.calls[0][1]
+        self.assertLess(len(sent), 4096)
+        self.assertNotIn(marker, sent + self.db.read_bytes() + result.data)
+
+    def test_reject_non_xml_before_persistence(self):
+        self.setup_project()
+        marker = "FAKE_PRIVATE_VALUE"
+        with self.assertNoLogs(level="WARNING"):
+            response = self.post("/projects/1/uploads", json=[{"Secret": marker}])
+        self.assertEqual(response.status_code, 415)
+        self.assertFalse(self.server.calls)
+        self.assertNotIn(marker.encode(), response.data + self.db.read_bytes())
+        self.assertEqual(self.get("/uploads").json["uploads"], [])
+
+    def test_gitleaks_redacted_before_storage_and_send(self):
+        from test_reports import fake_leaks
+        self.setup_project()
+        marker = "FAKE_PRIVATE_CREDENTIAL"
+        headers = {**HEADERS, "X-SecAudit-Format": "gitleaks"}
+        with self.assertLogs(level="DEBUG") as captured:
+            response = self.confirmed_post("/projects/1/uploads", base_url=BASE,
+                                        headers=headers, data=fake_leaks(3, marker),
+                                        content_type="application/json")
+        self.assertNotIn(marker, "\n".join(captured.output))
+        self.assertEqual(response.status_code, 201)
+        self.assertIn("warning", response.json)
+        sent = self.server.calls[0][1]
+        self.assertIn(b"[REDACTED]", sent)
+        self.assertNotIn(marker.encode(), sent + self.db.read_bytes() + response.data)
+
+    def test_sanitized_storage_and_local_reports(self):
+        from test_local_fields import cases
+        self.setup_project()
+        replies = self.server.replies.copy()
+        for kind, raw, expected in cases():
+            with self.subTest(kind=kind):
+                self.server.replies = replies.copy()
+                response = self.confirmed_post("/projects/1/uploads", base_url=BASE,
+                                            headers={**HEADERS, "X-SecAudit-Format": kind},
+                                            data=raw, content_type="application/xml" if kind == "zap-xml"
+                                            else "application/json")
+                self.assertEqual(response.status_code, 201)
+                report = self.get(f"/uploads/{response.json['id']}/report")
+                self.assertEqual(report.status_code, 200)
+                self.assertEqual(report.json["details"], response.json["details"])
+                evidence = self.db.read_bytes() + response.data + report.data + self.server.calls[-3][1]
+                for value in ("exampleuser", "PRIVATE_", "opaquePrivate"):
+                    self.assertNotIn(value.encode(), evidence)
+                for field in expected:
+                    self.assertIn(field, str(report.json))
+        self.post("/logout")
+        self.assertEqual(self.get("/uploads/1/report").status_code, 401)
+
+    def test_zap_json_blocked_before_send(self):
+        self.setup_project()
+        response = self.client.post("/projects/1/uploads", base_url=BASE,
+                                    headers={**HEADERS, "X-SecAudit-Format": "zap-json"},
+                                    json={"site": []})
+        self.assertEqual(response.status_code, 415)
+        self.assertIn("Traditional XML Report", response.json["error"])
+        self.assertIn("Generate Report", response.json["error"])
+        disguised = self.client.post("/projects/1/uploads", base_url=BASE,
+                                     headers={**HEADERS, "X-SecAudit-Format": "zap-xml"},
+                                     data=b' {"site":[]}', content_type="application/xml")
+        self.assertEqual(disguised.status_code, 415)
+        self.assertIn("Traditional XML Report", disguised.json["error"])
+        self.assertFalse(self.server.calls)
+        self.assertEqual(self.get("/uploads").json["uploads"], [])
+
+    def test_legacy_migration(self):
+        import sqlite3
+        from contextlib import closing
+        self.setup_project()
+        with closing(sqlite3.connect(self.db)) as db, db:
+            db.execute("INSERT INTO uploads(project,sha256,metadata,state,test) VALUES(?,?,?,?,?)",
+                       (1, "a"*64, json.dumps({"tool": "gitleaks"}), "Imported", 7))
+        create_app(self.db, "test", self.hashed, None, bytes(32))
+        row = self.get("/uploads").json["uploads"][0]
+        self.assertTrue(row["sha256"].startswith("legacy:"))
+        self.assertNotIn("a"*64, row["sha256"])
+        result = self.client.post("/projects/1/uploads/1/reimport", base_url=BASE,
+                                  headers={**HEADERS, "X-SecAudit-Format": "gitleaks"}, json=[])
+        self.assertEqual(result.status_code, 409)
+        self.assertFalse(self.server.calls)
+
+    def test_gitleaks_replay_and_reimport(self):
+        import hashlib
+        import sqlite3
+        from contextlib import closing
+        self.setup_project()
+        entries = [dict(File="sample.env", RuleID="generic-api-key", StartLine=2,
+                        Secret="FAKE-ONLY-" + name) for name in ("one", "two")]
+        headers = {**HEADERS, "X-SecAudit-Format": "gitleaks"}
+        def send(rows, suffix=""):
+            return self.confirmed_post("/projects/1/uploads" + suffix, base_url=BASE, headers=headers,
+                                    content_type="application/json", data=json.dumps(rows))
+        post, check, findings = self.server.replies
+        self.server.replies.extend([check, findings, check, findings])
+        self.assertEqual(send(entries).status_code, 201)
+        self.assertTrue(send(entries, "/1/reimport").json["reused"])
+        self.assertEqual(send(entries[::-1], "/1/reimport").status_code, 201)
+        writes = [(path, data) for path, data, _ in self.server.calls if data]
+        self.assertEqual([x[0] for x in writes], ["/api/v2/import-scan/"])
+        self.assertIn(b'name="close_old_findings"\r\n\r\nfalse', writes[0][1])
+        evidence = self.db.read_bytes() + self.get("/uploads").data + b"".join(x[1] for x in writes)
+        for value in [x["Secret"] for x in entries] + [json.dumps(entries)]:
+            self.assertNotIn(value.encode(), evidence)
+            self.assertNotIn(hashlib.sha256(value.encode()).hexdigest().encode(), evidence)
+        with closing(sqlite3.connect(self.db)) as db:
+            self.assertEqual(db.execute("SELECT count(*) FROM uploads WHERE sha256 LIKE 'v1:%'").fetchone()[0], 2)
+        with self.assertRaises(RuntimeError):
+            create_app(self.db, "test", self.hashed, None, b"x"*32)
+
     def test_redirect(self):
         self.setup_project()
         self.server.replies[0] = (302, {})
@@ -213,5 +434,6 @@ class ConfigTests(unittest.TestCase):
             self.assertNotIn("temporary test only", hashed)
             self.assertTrue(check_password_hash(hashed, "temporary test only"))
             self.assertFalse((folder / "token").read_text())
+            self.assertEqual(len(bytes.fromhex((folder / "fingerprint.key").read_text())), 32)
             with self.assertRaises(SystemExit):
                 initialize(folder)

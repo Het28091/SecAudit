@@ -16,6 +16,14 @@ def private_dir():
     return folder
 
 
+def create_fingerprint_key(folder):
+    path = folder / "fingerprint.key"
+    with path.open("x", encoding="ascii") as stream:
+        stream.write(secrets.token_hex(32))
+    if os.name != "nt":
+        path.chmod(0o644)  # readable by container UID inside private 0700 directory
+
+
 def initialize(folder):
     if folder.exists():
         raise SystemExit("Already configured. Refusing to overwrite.")
@@ -36,19 +44,25 @@ def initialize(folder):
     (folder / "password").write_text(generate_password_hash(password))
     (folder / "session").write_text(secrets.token_hex(32))
     (folder / "token").touch()
+    create_fingerprint_key(folder)
 
 
 def main():
     folder = private_dir()
     if sys.argv[1:] == ["init"]:
         initialize(folder)
+    elif sys.argv[1:] == ["fingerprint"] and (folder / "dojo.env").is_file():
+        if (folder / "fingerprint.key").exists():
+            raise SystemExit("Fingerprint key already exists. Refusing to rotate it.")
+        create_fingerprint_key(folder)
+        return
     elif sys.argv[1:] == ["token"] and (folder / "token").is_file():
         token = getpass("DefectDojo token: ").strip()
         if not token.isascii() or not token.isalnum() or len(token) < 20:
             raise SystemExit("Invalid token")
         (folder / "token").write_text(token)
     else:
-        raise SystemExit("Use configure.py init or configure.py token")
+        raise SystemExit("Use configure.py init, fingerprint or token")
     # Docker Compose bind mounts must be readable by the container's non-root UID.
     # The enclosing 0700 directory prevents other host users from traversing it.
     if os.name != "nt":

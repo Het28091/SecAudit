@@ -1,6 +1,6 @@
 # SecAudit · Stage 1 foundation
 
-Single-owner, local management of existing reports. No target traffic, DNS lookups, AI or user interface. Coverage remains Unknown. An empty result proves nothing about safety.
+Single-owner, local management of existing reports. No target traffic, DNS lookups, AI or user interface. See Phase D for evidence-based coverage. An empty result proves nothing about safety.
 
 ## Windows 11 trial (live trial completed on 22 December 2026)
 
@@ -49,7 +49,7 @@ docker stats --no-stream
 docker system df
 ~~~
 
-Compare the returned test ID, expected count, fields and exclusions with the same test in DefectDojo. Check that no old finding closed. Record commit, runtime, resource use and sanitized counts. On failure inspect authenticated GET /uploads and the engagement before any retry. Pending or Unconfirmed may mean the server accepted the import. GET /uploads/{id} retries readback alone. Duplicate project/hash pairs and engagement reuse are blocked. Manual reconciliation is required for ambiguous failures. Stop with docker compose --env-file $config down and preserve volumes.
+Compare the returned test ID, expected count, fields and exclusions with the same test in DefectDojo. Check that no old finding closed. Record commit, runtime, resource use and sanitized counts. On failure inspect authenticated GET /uploads and the engagement before any retry. Pending or Unconfirmed may mean the server accepted the import. GET /uploads/{id} retries readback alone. Duplicate uploads are blocked or reused. Engagement reuse is blocked. Manual reconciliation is required for ambiguous failures. Stop with docker compose --env-file $config down and preserve volumes.
 
 On Linux x86-64 use the same Compose file, python3.14 and the bin directory of each virtual environment. Use $HOME/.secaudit-private/dojo.env. Linux runtime verification is pending.
 
@@ -58,10 +58,143 @@ On Linux x86-64 use the same Compose file, python3.14 and the bin directory of e
 * An exact name matches itself. A leading wildcard matches exactly one label, excluding the apex and deeper names. ASCII names are case-insensitive. Unicode and IDNA labels are rejected. Every listed name and IP must independently match an allow rule. Exclusions override all allows.
 * POST /projects accepts name, engagement, allow and exclude. POST /projects/{id}/uploads takes raw application/xml up to 2,000,000 bytes and 1,000 hosts. See acceptance.py for the login and header contract. Use non-sensitive project names.
 * The [pinned parser](https://github.com/DefectDojo/django-DefectDojo/blob/3.6.200/dojo/tools/nmap/parser.py) expects IPv4. Stage 1 accepts a numeric start time, one IPv4 per host and open TCP/UDP records. Only the exact empty Nmap DOCTYPE marker is stripped in the prolog. Other declarations and entities are rejected. The literal localhost PTR on 127.0.0.1 is ignored while the IP still requires authorization. Service text, hostnames, scripts, arguments and banners never enter the rebuilt XML. IPv6 rules are supported in policy only. Exclusions include record number, reason and where valid the excluded IP in local metadata.
-* DefectDojo owns findings. SQLite holds project rules, engagement mapping, upload hash, timing, import state, test ID and rejection metadata. The first 50 findings return IDs, severity and Needs review only. Check truncated and total. No automatic closure is requested. No status or coverage conclusions are inferred.
+* DefectDojo owns findings. SQLite holds project rules, engagement mapping, keyed upload identifier, timing, import state, test ID and rejection metadata. The first 50 findings return IDs, severity and Needs review only. Check truncated and total. No automatic closure is requested. Finding counts never establish coverage.
 
 See [verification](VERIFICATION.md) for outstanding work.
 
 ## Licence
 
 SecAudit is licensed under the [Apache License, Version 2.0](LICENSE).
+
+## Stage 2 Phase A operating notes
+
+Use a non-staff Dojo account with membership in the intended product only. The pinned version grants product members edit rights as well as import and read access. Use separate products where project-level isolation is needed. Never install the admin token in the application.
+
+For a new account, start Dojo first and stop the app. Create a separate empty control product with no shared membership. Run service_account.py with the assigned product ID, the control product ID and a new dedicated username as positional arguments. Supply the local administrator token only at the hidden prompt. The helper creates the account with an unretained random password, adds membership, checks product access and denial, then replaces the private app token. Run this while no one is editing memberships. If interrupted, check the new account and membership in Dojo before retrying. Recreate the app container to load the token. Replacing a file does not revoke an administrator credential in Dojo.
+
+POST /projects/{pid}/uploads/{source}/reimport accepts supported finding reports. Use the original local upload ID as source. A changed file sent as a new upload creates a new test. Confirmed updates compare keyed record identities and isolate changes in a new test. HTTP 502 requires reconciliation before retrying. See Phase D for evidence-based coverage.
+
+The Python application resolves nginx at startup and limits ordinary Python socket connections to those addresses on the configured port. Restart the app if nginx is assigned a different address. This guard is defense in depth and does not enforce network policy on native code or other containers.
+
+## Stage 2 Phase B · synthetic compatibility checkpoint
+
+POST the report body to the existing authenticated project uploads endpoint. Set X-SecAudit-Format explicitly. Use application/xml for nmap (default) and zap-xml, text/plain for subfinder-txt and application/json for subfinder-jsonl, nuclei-json, nuclei-jsonl, semgrep, gitleaks and trivy. JSONL contains one object per line. Use the explicit reimport endpoint for append-only updates to a baseline. See fixtures_b.py and test_reports.py for synthetic examples.
+
+### ZAP XML only
+
+In ZAP choose **Report → Generate Report** and select **Traditional XML Report**. Generate the report and upload the .xml file as zap-xml. Avoid the template containing requests and responses. JSON is rejected with HTTP 415 before persistence or forwarding. See the [ZAP report templates](https://www.zaproxy.org/docs/desktop/addons/report-generation/templates/).
+
+### Local fingerprint key
+
+Fresh configuration creates a random 32-byte key in the private directory outside the repository. For an existing installation run `.venv\Scripts\python configure.py fingerprint` once before rebuilding the app. Back up fingerprint.key securely with the data. Only the SecAudit container mounts it. Startup rejects a missing, malformed or changed key. Restore the original key if lost. Never commit it.
+
+SecAudit derives a project-specific HMAC-SHA256 key. Upload identifiers use a separate domain from finding identities and field labels. The historical SQLite column sha256 now carries a versioned HMAC. Existing unkeyed report digests are replaced in live rows with keyed legacy labels. This does not scrub old backups or reconstruct original identities. Pre-upgrade Gitleaks tests require a fresh baseline and cannot be reimported in place. Historical findings remain untouched.
+
+Gitleaks requires Secret, File, StartLine and RuleID. The full keyed fingerprint in the finding title distinguishes different secret values at the same location. An identical completed upload returns the existing test. Use the original upload ID and explicit reimport route for changed files. Reordering retains existing finding identities. Missing or already masked values cannot establish identity. Do not upload masked input. Use only synthetic fixtures during this phase.
+
+### Local report fields and migration
+
+Start a **fresh baseline in a new project and engagement** for Phase C record tracking. Readable titles and paths change the identity compared with older opaque findings. Old reimport destinations return HTTP 409. Existing tests remain intact. No historical credentials or file names can be recovered from previous labels.
+
+Send an aligned repository root with the optional X-SecAudit-Repo-Root header for absolute source or package paths. SecAudit strips the matching prefix before storage. The root is not stored. Without a match, SecAudit uses a recognized directory such as src or config, falling back to the basename. Use relative input or the same explicit root every time to avoid ambiguous paths. Windows separators are normalized. Parent traversal is rejected.
+
+The authenticated GET /uploads/{id}/snapshot returns a JSON snapshot of the sanitized local details for that upload, including when Dojo is offline. Records follow the input order. This is an upload snapshot, not a live status list. DefectDojo remains authoritative for finding status. GET /uploads/{id} includes both the snapshot and the current Dojo summary. Use the explicit reimport endpoint with the original upload ID and same format for updates. Identical completed submissions can reuse the original result. A fresh upload of changed content creates a separate test.
+
+| Format | Retained locally and forwarded to Dojo | Redacted or omitted |
+|---|---|---|
+| Semgrep JSON | Rule ID, relative path, line, sanitized message and suggested fix. Severity and numeric CWE also go to Dojo | User directories, snippets, unsafe code and arbitrary metadata |
+| Gitleaks JSON | Rule ID, relative path, line and keyed identity reference | Secret, match, email, author, commit and message. Local reference is shortened |
+| Trivy schema 2 JSON | Package name, installed and fixed versions when supplied, CVE, relative target, severity | Free-form vulnerability text, source and remediation snippets. Non-CVE IDs are keyed. Unsupported secret or licence sections are rejected |
+| Nuclei HTTP JSON or JSONL | Template name, path and remediation text. Origin, severity and template identifier also go to Dojo | Query, fragment, headers, cookies, requests, responses and extracted evidence |
+| ZAP XML | Alert name, instance paths and solution text. Origin, risk, plugin ID and standard methods also go to Dojo | Query, fragment, request and response contents, evidence and attack details |
+
+Subfinder and Nmap continue to use their existing inventory and summary routes. No AI client is enabled. Local report fields are not an AI payload. Any later AI integration must use the separate stricter placeholder and approval rules.
+
+Only synthetic fixtures have been tested. Local labels and solution text are untrusted plain text. The sanitizer handles known Gitleaks values, common credential patterns, sensitive path segments and encoded input. It can over-redact or miss unlabelled secrets in arbitrary text. Do not provide real credentials or sensitive hostnames. The JSON snapshot does not render HTML or PDF.
+
+## Phase C · review before import
+
+Use acceptance.py with an existing project and a report format, or create a project using the earlier trial options. The CLI shows a local preview and waits for the exact word IMPORT. Any other response cancels. No dashboard or AI is needed.
+
+~~~powershell
+.venv\Scripts\python acceptance.py "$HOME\synthetic.json" --project 1 --format semgrep
+~~~
+
+1. Sign in locally. POST the report to the project upload or reimport route. These routes now return a preview. Existing clients must be updated. No Dojo request or upload row is made at this step. A newly created project remains if the preview is canceled.
+2. Review counts, excluded and rejected record numbers and reasons, accepted details, and new versus unchanged counts. The unit is one host for Nmap, one name for inventory, one alert for ZAP and one result for the other formats. A malformed envelope counts as a single report rejection. A preview with no accepted records cannot be confirmed. Semgrep error entries are counted separately as rejected.
+3. POST JSON containing the returned preview value and boolean confirm set to true to /imports/confirm in the same signed-in session. To discard, POST just the preview value to /imports/cancel. Use the existing Origin and X-SecAudit headers. Previews expire in five minutes. The single-process server holds at most eight minimized previews in memory. Consumption, cancellation, expiry, logout or restart releases them.
+4. For updates, use --source with the original upload ID. Compare new, changed and unchanged counts. Only new identities go to a separate Dojo test. Repeats and revisions alone read the original test. Old tests are never targeted by a write. Readback totals apply to the returned test only. Pre-Phase-C baselines lack record tags and cannot be updated in place.
+5. On HTTP 502 check the upload record and the engagement. A missing response cannot establish whether the remote server committed a new test. Pending rows become Unconfirmed after restart. New confirmations for that project are blocked until reconciliation. There is no automatic retry, remote deletion or automated resolution of ambiguous writes. Preserve the project for review and use a separate clean engagement if needed.
+
+Raw bodies stay in application memory. The Dojo web container uses a private 64 MiB tmpfs for Django uploads. Normal request cleanup removes files and container shutdown discards the mount. Do not clear shared temporary directories or delete persistent volumes. The deliberate interruption trial targeted the web container, not the database. Synthetic compatibility testing does not prove atomicity across all external service failures.
+
+### Owner recovery
+
+Run `python recover.py 42` with the local upload ID from HTTP 502 or authenticated GET /uploads. Enter the local owner password at the prompt. Press Enter at the action prompt to leave everything unchanged.
+
+1. GET /uploads/42/reconcile lists the expected new records, candidate test IDs and finding IDs with active flags. Check the engagement, contents and background task completion directly in DefectDojo. The attempt title helps match new imports. Older candidates are unverified. An empty test alone cannot prove processing finished.
+2. Choose only a listed action and type its confirmation phrase, for example `RETRY 42`. The session receipt expires after five minutes. The server reads the evidence again before recording the decision locally.
+3. Retry reserves the project for the exact original file, format and source. Run e.g. `python acceptance.py report.json --project 7 --source 40 --format semgrep` using your own IDs. Omit --source for a first upload. Review the fresh preview and type IMPORT. Changed evidence blocks the retry. Run recovery again to abandon the reservation if necessary.
+4. Discard records abandonment and releases the project for other reports. It preserves the attempt, its digest and all remote data. Link records an already completed identified test without resending. Verify contents yourself before linking. Matching counts alone cannot establish identity. Partial or ambiguous nonempty results stay blocked for manual review. Nmap host counts cannot prove port counts.
+
+### Revisions
+
+Authenticated GET /uploads/40/history returns each identity's latest values and ordered history with local upload IDs and timestamps. GET /uploads/40/snapshot remains the individual snapshot. Use the baseline ID for 40. Changes to severity, solution or fixed version are recorded locally on successful confirmation. DefectDojo retains the original values and remains authoritative for active or closed status. No automatic close or reopen occurs, including when a finding disappears and later returns.
+
+Semgrep uses rule, relative path and line. Trivy package records use target, package, installed version and vulnerability ID. Configuration records use target and rule. Nuclei uses template and sanitized location. ZAP uses site, plugin and sorted locations. Changing these keys creates a new identity. Conflicting versions in one report require review. Preserve older ZAP and Nuclei snapshots without stable identities and use a fresh baseline. Older Phase C Semgrep and Trivy records can use their retained fields, with the first new observation recorded as a revision.
+
+### Current findings and backups
+
+For a tracked finding baseline, use the authenticated GET routes below. These views use the latest confirmed local observation per identity, even when DefectDojo still shows the initial severity and mitigation. A missing record never implies closure.
+
+* `/uploads/{id}/findings` lists the current sanitized values and their source upload IDs.
+* `/uploads/{id}/priority` orders the same values by severity. Critical ranks 0, High or ERROR 1, Medium or WARNING 2, Low 3, Info 4 and unknown 5. These are sorting ranks only.
+* `/uploads/{id}/report` exports the latest JSON details across the baseline. Clients requiring a single historical upload must switch to `/uploads/{id}/snapshot`. The original test readback at `/uploads/{id}` remains remote evidence.
+
+**Include the local revision history in every backup.** Preserve a consistent copy of the settings volume containing /data/settings.db (including uploads, decisions and local key checks) alongside the matching DefectDojo database, media and configuration. Stop writers for a coordinated backup or use SQLite's online backup API with appropriate consistency controls. Protect the original fingerprint key separately in secure backup storage. Restoring only DefectDojo loses local severity and fix changes. Validate a restore in isolation by comparing history, latest reports and recovery states before allowing imports.
+
+## Phase D · coverage evidence
+
+Phase C accepted. DefectDojo can display outdated severity and remediation because revisions live in SQLite. Use the current local views. Include the attestations table in the settings backup. Stage 5 must exercise a coordinated restore with the original fingerprint key, local history, decisions, attestations and matching Dojo data. Restore remains untested.
+
+Use authenticated GET /projects/{id}/coverage for the latest retained upload per asset and tool in import order. GET /uploads/{id}/coverage shows the underlying report evidence without manual overrides. Both read SQLite only. The finding report's general coverage field makes no project-wide assurance. The project matrix is the authoritative scoped view.
+
+Exact allowed hosts and addresses plus observed assets receive seven rows each. CIDRs and wildcard rules are boundaries and are never expanded. File paths and package targets identify project-local assets. The last upload replaces the displayed scope for its pair. Consult older upload evidence separately. An unconfirmed attempt is Unknown even when a previous upload succeeded. Discarded and retried attempts remain in history. Older uploads with no retained evidence are listed separately as Unknown and do not grant coverage.
+
+| Tool and format | What the export establishes | Completion decision |
+|---|---|---|
+| Nmap XML | Accepted IPv4 host and individual TCP/UDP port records, including explicit closed and filtered observations on retained hosts. No inferred ranges or scripts. | Tested only with one successful finished marker, ordered start and finish, no error message, matching total/up/down accounting for distinct retained up hosts and no skipped records. |
+| Subfinder text or JSONL | Reported names only | Unknown. No provider completion or exhaustive enumeration evidence. Inventory cannot be manually upgraded. |
+| Nuclei JSON or JSONL | Keyed template identifier and sanitized matched location | Unknown. A match omits other attempts and completion. A manual claim covers only the listed pairs. |
+| ZAP traditional XML | Alert plugin IDs and sanitized instance locations | Unknown. Alerts cannot prove crawl or analysis completion. |
+| Semgrep JSON | Relative file, rule and line | Unknown for ordinary results. Analysis errors are counted as rejected. Missing completion time leaves coverage Unknown. No errors alone cannot establish file or rule completeness. |
+| Gitleaks JSON | Relative file, rule and line | Unknown. Findings omit completion and revision range. |
+| Trivy JSON | Relative target and retained advisory or configuration identifiers | Unknown. Results cannot establish completion of all analyzers. |
+
+A report's completion marker is a claim by its producer. It is not independently authenticated. Tested applies only to the listed observations and never means secure. Partial signals incomplete host accounting or skipped records on a dated run. Failed requires explicit run failure. Missing proof, future or invalid times, evidence over 30 days old, and incomplete imports remain Unknown. A stale success ages out at read time. Not tested means no attributed evidence in this project. A failed import does not prove the tool failed. Previews and empty reports never grant coverage. With no accepted records the app returns a validation response and keeps earlier history intact. Hosts without any supported open port are still outside the importer and receive no positive coverage.
+
+For an imported findings-only report with external evidence of completion, the owner may POST to /uploads/{id}/coverage/confirm using the usual authenticated headers and JSON fields confirm (true), asset, scope (the exact returned list) and finished (UTC Unix seconds). One attestation per asset and upload is allowed. Partial, failed, unconfirmed, inventory and Nmap reports cannot be upgraded. The project row explicitly labels Owner manual confirmation, retains the underlying report status and expires after 30 days. No action writes to DefectDojo.
+
+The earlier HTTP 404 was a DefectDojo endpoint-detail lookup by numeric reference. The pinned API filters endpoint objects by visibility and has a location compatibility route that only exposes URL-backed references when enabled. A finding reference alone cannot establish that the corresponding detail object is retrievable. The 404 did not identify the exact cause. It says nothing about whether a host responded. Evidence comes from sanitized local reports without endpoint requests, DNS or host contact.
+
+## Phase E · existing report import help
+
+Use an existing synthetic file and a dedicated test project. Replace 14 with your project ID. Each example previews an existing file, requires owner sign-in and waits for explicit IMPORT confirmation. Press Enter at the confirmation prompt to cancel. Do not use a new upload for an update to an existing baseline.
+
+~~~powershell
+python acceptance.py inventory.txt --project 14 --format subfinder-txt
+python acceptance.py ports.xml --project 14 --format nmap
+python acceptance.py matches.json --project 14 --format nuclei-json
+python acceptance.py alerts.xml --project 14 --format zap-xml
+python acceptance.py source.json --project 14 --format semgrep
+python acceptance.py secrets.json --project 14 --format gitleaks
+python acceptance.py packages.json --project 14 --format trivy
+~~~
+
+GET /uploads/{id}/report returns JSON. For Nmap it exports the retained host observations and listed port scope. Only allowlisted service labels from the report are retained locally, with no inference from port numbers. Subfinder exports local inventory. Neither export reconstructs missing historical scope. The five findings formats export the current local revisions plus the requested upload's report evidence. Manual confirmations appear separately in the project coverage matrix.
+
+GET /uploads stores the upload timestamp in UTC, a project-keyed report fingerprint, and minimized metadata including tool, recognized version and scan time when available. No plain file hash is retained. Version fields accept short numeric dotted values in Nmap XML, ZAP XML, Semgrep and Trivy envelopes. Trivy CreatedAt with a time zone records report creation only. A finding or commit timestamp cannot certify a scan ending.
+
+Coverage freshness uses elapsed UTC seconds since reported scan completion, never the time of upload. The cutoff includes exactly 30 days. Missing or invalid completion time gives Unknown even on a new upload. For an owner attestation the owner supplies the actual finish time and the manual source remains visible. Review exclusions and analysis errors separately even when coverage is Unknown.
+
+See the [Stage 2 scorecard](STAGE2.md) and [verification log](VERIFICATION.md).
