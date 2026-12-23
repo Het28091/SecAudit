@@ -157,3 +157,14 @@ Source b943634 on the same workspace branch. On Windows with Docker Desktop and 
 Fixture tests initially needed a missing test helper and a JavaScript async handler fix. After correction Chromium 160.0.8195.19 passed simulated offline, explicit rejection and retry, checking no projects appeared before success. HTTP tests cover a lost response and ambiguous matches. An uncertain request without a visible match remains reserved and needs manual review. No live failure was deliberately induced.
 
 70 unittest cases passed. pip check, pip-audit, Node syntax, Docker build, Compose validation and staged diff checks passed. Browser automation was run separately from CI. No 3B work or merge.
+
+## Stage 3B · synthetic browser acceptance
+
+Accepted Stage 3A merged into main at d2b3085 with both parents preserved. GitHub Actions 51401037220 passed all nine steps. Stage 3B source e2c0531 runs on a separate branch.
+
+Windows Python 3.14.0, Chromium 160.0.8195.19 via Playwright. Both browser_3a.py and browser_3b.py passed against isolated local apps. The Stage 3B check used a synthetic project, real browser file selection and a scripted drop event. A local adapter simulated DefectDojo including an offline preflight. No actual project or engagement ID was entered in the UI.
+
+* Nuclei mixed preview 1 accepted / 1 excluded / 1 rejected. Only the accepted record reached the adapter on successful confirmation. No write on preview, server expiry (clock advanced in test) or offline check. Re-preview after reconnect succeeded.
+* Invalid report and excluded-only inventory had no confirmation. ZAP JSON returned XML instructions. Nmap XML with a JSON filename was correctly identified and confirmed. Subfinder inventory worked offline in dark mobile layout. Browser also previewed and canceled all five findings formats with redacted fixtures.
+* 73 unittest cases passed, Python dependency consistency and audit passed, Compose validation and both JavaScript syntax checks passed. The initial packaging check ran before the image existed. After the build, the read-only offline image check verified upload assets and application imports.
+* No live report submission, no production volumes mounted and no other browser engines tested. Stage 3C pending approval.
