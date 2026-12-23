@@ -108,3 +108,14 @@ Windows Docker Desktop with synthetic data only. Mixed confirmation and retry ra
 * Repeat preview initially timed out after 100 seconds. Waitress tried to spill a large response to the read-only filesystem. Bounded response chunks and reduced the output buffer watermark. Live repeat succeeded with 3,000 unchanged and zero new. No second batch submitted.
 * Change and revert each previewed 1 / 0 / 0 with one changed and zero new. Both returned 201. Local list, priority and JSON report each had 3,001 identities. ERROR ranked first with revised fix, then WARNING with original fix. The original legacy snapshot has no stored severity. Both new versions remain in history. The original remote ID, active flag, Medium severity, mitigation and engagement test count stayed unchanged.
 * Python 3.14.0 on Windows passed 53 tests, pip check, pip-audit, Compose validation and diff checks. Beat had zero restarts. All containers stopped with exit 0, including the separately started rebuilt app. No removal or merge. Backup requirements documented, restore exercise not performed.
+
+## Stage 2 Phase D · scoped coverage
+
+Phase C accepted by the owner. DefectDojo retains original field values. Stage 5 must verify backup restoration of local history and associated data. This remains NOT TESTED.
+
+Implementation 1415d3e on Windows with Python 3.14.0. Local python -m unittest passed 59 tests after isolating the expiry test clock from session expiry and explicitly closing its temporary SQLite connection on Windows. pip check, pip-audit -r requirements.txt, Docker Compose config, Docker app image build and staged diff checks passed. Synthetic HTTP fixture and isolated SQLite tests only. The real stack stayed stopped. Existing uploads including 83 were not modified.
+
+* Verified evidence rules for all seven tools, empty results, failed and partial runs, future and stale times, unconfirmed imports, legacy evidence, exact manual scope and explicit labels.
+* Synthetic report for documentation address 192.0.2.1 produced Tested for 443/tcp and 80/tcp only. The returned project matrix left the other six tools Not tested. No safety conclusion follows.
+* Coverage reads made zero HTTP requests with an endpoint 404 queued. The earlier endpoint-detail failure remains unexplained beyond the documented lookup limitations. No live coverage migration or restore test was performed.
+* Phase D pending owner review. No Phase E work or merge.
