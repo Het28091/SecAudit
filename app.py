@@ -18,6 +18,7 @@ from reports import TYPES, fingerprint
 from preview import review
 from reconcile import install, revisions, inspect
 import evidence as coverage
+import workspace
 
 
 def outbound_policy(addresses):
@@ -51,6 +52,13 @@ def create_app(database, key, password_hash, dojo, fingerprint_key):
         db.executescript("""
         CREATE TABLE IF NOT EXISTS projects(
             id INTEGER PRIMARY KEY, name TEXT UNIQUE, engagement INTEGER UNIQUE, policy TEXT);
+        CREATE TABLE IF NOT EXISTS scope_changes(
+            id INTEGER PRIMARY KEY, project INTEGER NOT NULL, previous TEXT NOT NULL,
+            replacement TEXT NOT NULL, created TEXT DEFAULT CURRENT_TIMESTAMP);
+        CREATE TABLE IF NOT EXISTS test_projects(project INTEGER PRIMARY KEY);
+        CREATE TABLE IF NOT EXISTS project_requests(
+            name TEXT PRIMARY KEY, product INTEGER NOT NULL, marker TEXT NOT NULL UNIQUE,
+            spec TEXT NOT NULL, state TEXT NOT NULL, project INTEGER);
         CREATE TABLE IF NOT EXISTS uploads(
             id INTEGER PRIMARY KEY, project INTEGER, sha256 TEXT, metadata TEXT,
             created TEXT DEFAULT CURRENT_TIMESTAMP, state TEXT, test INTEGER,
@@ -84,7 +92,7 @@ def create_app(database, key, password_hash, dojo, fingerprint_key):
             if (request.headers.get("Origin") != "http://127.0.0.1:8090"
                     or request.headers.get("X-SecAudit") != "1"):
                 abort(403)
-        if request.endpoint != "login" and not (session.get("owner") and session.get("nonce")):
+        if request.endpoint not in ("login", "landing", "static") and not (session.get("owner") and session.get("nonce")):
             abort(401)
         g.db = sqlite3.connect(database)
         g.db.row_factory = sqlite3.Row
@@ -103,6 +111,11 @@ def create_app(database, key, password_hash, dojo, fingerprint_key):
             response.response = (data[i:i+65536] for i in range(0, len(data), 65536))
         response.headers.update({"Cache-Control": "no-store", "X-Content-Type-Options": "nosniff",
                                  "Content-Security-Policy": "default-src 'none'; frame-ancestors 'none'"})
+        if response.mimetype == "text/html":
+            response.headers["Content-Security-Policy"] = (
+                "default-src 'none'; frame-ancestors 'none'; base-uri 'none'; form-action 'none'; "
+                "script-src 'self'; style-src 'self'; connect-src 'self'")
+            response.headers["Referrer-Policy"] = "no-referrer"
         return response
 
     @app.errorhandler(ValueError)
@@ -150,13 +163,23 @@ def create_app(database, key, password_hash, dojo, fingerprint_key):
         name, engagement = body.get("name"), body.get("engagement")
         if (not isinstance(name, str) or not 1 <= len(name.strip()) <= 80
                 or not name.isprintable() or "<" in name or ">" in name
-                or type(engagement) is not int or not 0 < engagement < 2**31):
+                or ("engagement" in body and
+                    (type(engagement) is not int or not 0 < engagement < 2**31))):
             raise ValueError
         policy = dict(allow=body.get("allow"), exclude=body.get("exclude", []))
+        if type(body.get("test", False)) is not bool:
+            abort(400)
         Scope(**policy)
+        if "engagement" not in body:
+            return workspace.create_project(dojo, name.strip(), policy, body.get("test", False))
         with g.db:
+            g.db.execute("BEGIN IMMEDIATE")
+            if g.db.execute("SELECT 1 FROM project_requests WHERE name=?", (name.strip(),)).fetchone():
+                abort(409)
             cursor = g.db.execute("INSERT INTO projects(name,engagement,policy) VALUES(?,?,?)",
                                   (name.strip(), engagement, json.dumps(policy)))
+            if body.get("test"):
+                g.db.execute("INSERT INTO test_projects VALUES(?)", (cursor.lastrowid,))
         return {"id": cursor.lastrowid}, 201
 
     @app.get("/uploads")
@@ -179,7 +202,7 @@ def create_app(database, key, password_hash, dojo, fingerprint_key):
             mime = "text/plain"
         if request.mimetype != mime or (source is not None and kind not in TYPES):
             abort(415)
-        row = g.db.execute("SELECT * FROM projects WHERE id=?", (pid,)).fetchone()
+        row = workspace.lookup(pid)
         if not row:
             abort(404)
         previous = None
@@ -243,7 +266,8 @@ def create_app(database, key, password_hash, dojo, fingerprint_key):
             if len(previews) >= 8:
                 return {"error": "Cancel an outstanding preview or wait for expiry."}, 429
             previews[token] = (session["nonce"], time.monotonic()+300, pid, kind,
-                               row["engagement"], payload, info, digest, previous, generation, timer)
+                               row["engagement"], payload, info, digest, previous, generation,
+                               row["version"], timer)
         timer.start()
         return {"preview": token, "expires_in": 300, "project": pid,
                 "engagement": row["engagement"], **summary}
@@ -265,12 +289,14 @@ def create_app(database, key, password_hash, dojo, fingerprint_key):
             entry[-1].cancel()
         if cancel:
             return "", 204
-        _, expiry, pid, kind, engagement, payload, info, digest, previous, known_count, _timer = entry
+        _, expiry, pid, kind, engagement, payload, info, digest, previous, known_count, version, _timer = entry
         if time.monotonic() >= expiry:
             abort(410)
         g.db.execute("BEGIN IMMEDIATE")
-        if not g.db.execute("SELECT 1 FROM projects WHERE id=? AND engagement=?", (pid, engagement)).fetchone():
-            abort(409)
+        project_row = workspace.lookup(pid)
+        if not project_row or project_row["engagement"] != engagement or project_row["version"] != version:
+            return {"error": "Project scope changed. Preview again."}, 409
+        info["scope_version"] = version
         if g.db.execute("SELECT 1 FROM uploads WHERE project=? AND state IN ('Pending','Unconfirmed')",
                         (pid,)).fetchone():
             return {"error": "Reconcile the outstanding import before proceeding."}, 409
@@ -358,6 +384,7 @@ def create_app(database, key, password_hash, dojo, fingerprint_key):
 
     install(app, dojo)
     coverage.install(app)
+    workspace.install(app)
     return app
 
 

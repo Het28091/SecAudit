@@ -1,6 +1,6 @@
 # SecAudit · Stage 1 foundation
 
-Single-owner, local management of existing reports. No target traffic, DNS lookups, AI or user interface. See Phase D for evidence-based coverage. An empty result proves nothing about safety.
+Single-owner, local management of existing reports. Local owner workspace with no target traffic, DNS lookups or AI. See Phase D for evidence-based coverage. An empty result proves nothing about safety.
 
 ## Windows 11 trial (live trial completed on 22 December 2026)
 
@@ -29,7 +29,7 @@ docker compose --env-file $config up -d nginx celeryworker celerybeat
 docker compose --env-file $config ps -a
 ~~~
 
-Verify initializer exited successfully. Open http://127.0.0.1:8080 locally. Sign in as admin using ADMIN_PASSWORD from the private dojo.env file. Create a dedicated product and empty engagement for this project. Use a restricted account with permission to import and view its tests and findings. Obtain its API token locally and enter it at the hidden prompt. Never paste it in chat. The app fails to start without a token.
+Verify initializer exited successfully. Open http://127.0.0.1:8080 locally. Sign in as admin using ADMIN_PASSWORD from the private dojo.env file. Create a dedicated product. An existing engagement is needed only for the legacy explicit-ID trial below. Use a restricted account with permission to import and view its tests and findings. Obtain its API token locally and enter it at the hidden prompt. Never paste it in chat. The app fails to start without a token.
 
 ~~~powershell
 .venv\Scripts\python configure.py token
@@ -198,3 +198,20 @@ GET /uploads stores the upload timestamp in UTC, a project-keyed report fingerpr
 Coverage freshness uses elapsed UTC seconds since reported scan completion, never the time of upload. The cutoff includes exactly 30 days. Missing or invalid completion time gives Unknown even on a new upload. For an owner attestation the owner supplies the actual finish time and the manual source remains visible. Review exclusions and analysis errors separately even when coverage is Unknown.
 
 See the [Stage 2 scorecard](STAGE2.md) and [verification log](VERIFICATION.md).
+
+## Stage 3A · owner workspace
+
+Open http://127.0.0.1:8090/ and sign in with your local SecAudit owner password. Choose New project, enter a name, define the scope and save. The browser requires no engagement ID. Existing explicit-ID API clients remain supported.
+
+The restricted account must see exactly one product and be able to list and create engagements on it. No administrator token is needed. The remote name uses a random reference. Only the local project stores the user-facing name and scope. If the connection fails before sending or Dojo explicitly rejects the request, retry after correcting the problem. For an uncertain response retry with identical project details. The app checks the original reference and never automatically repeats an uncertain write. If no unique match appears, the request remains reserved for manual reconciliation. There is no cross-service atomic transaction.
+
+Home shows the top three issues with retained local revision identities. It cannot determine whether a remote finding is currently open. Older reports lacking tracked observations are omitted from that issue count. Coverage comes from local evidence. Later navigation entries are inactive. Test projects are labelled and remain visible in this phase. Theme preferences are saved in the browser when local storage is available.
+
+Edit scope shows additions and removals before saving. Changes preserve earlier uploads, store both policies in scope_changes and invalidate stale previews. New uploads reference their scope version. Pending, unconfirmed and retry-ready imports block edits until resolved. The initial browser trial used isolated data. A subsequent synthetic creation trial used the existing deployment.
+
+The separate browser check uses an isolated temporary SQLite database, simulated offline and rejected requests, random owner credentials and port 8090. Run checks/browser_3a.py with a screenshot output directory and optionally a Chromium executable, using a test environment with project dependencies and Playwright. No live DefectDojo or owner data is needed.
+
+### Approved requirements reserved for later work
+
+* 3C must let the owner reopen or reverse every finding decision, requiring a reason and retaining the complete history.
+* 3E must put the coverage summary and unresolved imports on page one of every report, including explicit zero counts.

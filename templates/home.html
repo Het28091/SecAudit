@@ -1,0 +1,63 @@
+{% extends "base.html" %}
+{% block title %}Home{% endblock %}
+{% block body %}
+<div class="layout">
+<aside>{{ brand() }}
+<nav aria-label="Workspace"><p class="eyebrow">WORKSPACE</p>
+<a href="{{ '/?project=' ~ project.id if project else '/' }}" aria-current="page"><small>01</small> Home</a>
+{% for label in ['Upload','Results','Coverage','History','Settings'] %}
+<span aria-disabled="true"><small>0{{ loop.index+1 }}</small>{{ label }}</span>
+{% endfor %}<small>More sections coming soon</small></nav>
+<div class="account"><small>LOCAL WORKSPACE</small>Owner account</div></aside>
+<div class="main">
+<header>
+{% if projects %}<label class="switch">Project
+<select id="switch">{% for p in projects %}<option value="{{p.id}}" {% if p.id==project.id %}selected{% endif %}>{{p.name}}{{' · Test' if p.test}}</option>{% endfor %}</select></label>
+{% else %}Home{% endif %}
+{{ theme() }}<button class="quiet" id="logout">Sign out</button></header>
+<main class="content">
+<div class="row"><div><p class="eyebrow">HOME</p>
+<h1>{{ 'What needs attention?' if project else 'Your projects' }}</h1></div>
+<button id="new">+ New project</button></div>
+<div role="alert"></div>
+{% if project %}
+<p class="subtitle">{{project.name}} &nbsp; / &nbsp; DefectDojo engagement {{project.engagement}}</p>
+<section class="metrics">
+{% for title,n,note in [('Reported issues',total,'With local revision details'),('Not tested',counts['Not tested'],'No check recorded'),('Other gaps',counts['Unknown']+counts['Partial']+counts['Failed'], '%d unknown · %d partial · %d failed'|format(counts['Unknown'],counts['Partial'],counts['Failed']))] %}
+<article class="panel"><h2>{{title}}</h2><strong>{{n}}</strong><small>{{note}}</small></article>
+{% endfor %}</section>
+<section class="dashboard"><article class="panel"><h2>Review first</h2>
+<p>Latest local reports, ordered by severity. Current status may differ in DefectDojo.</p>
+{% for level,name,location,tool in issues %}
+<div class="issue"><b class="badge {{level}}">{{level|capitalize}}</b><div><b>{{name}}</b><small>{{tool|capitalize}} &nbsp; / &nbsp; {{location}}</small></div></div>
+{% else %}<div class="empty">No local finding details yet.<small>This does not mean every check passed.</small></div>{% endfor %}
+</article>
+<div><article class="panel"><div class="row"><h2>Project scope</h2><button class="quiet" id="edit">Edit scope</button></div>
+{% for field,label in [('allow','Allowed'),('exclude','Excluded')] %}
+<p class="eyebrow">{{label}}</p><div id="{{field}}List">{% for rule in policy[field] %}<div>{{rule}}</div>{% else %}None{% endfor %}</div>
+{% endfor %}</article>
+{% if pending %}<article class="notice"><b>Imports to resolve · {{pending}}</b><p>Check what arrived before retrying. Scope editing is paused.</p></article>{% endif %}</div></section>
+<p class="foot">Coverage counts use saved asset and tool records. Ranges and wildcards are not expanded.</p>
+{% else %}
+<article class="panel empty"><h2>Create your first project</h2><p>Choose a name, then define what belongs here.</p></article>
+{% endif %}
+</main></div></div>
+<dialog aria-labelledby="heading"><form id="project" method="post" data-id="{{project.id}}" data-version="{{project.version}}">
+<div class="row"><p class="eyebrow" id="step"></p><button type="button" class="quiet" id="close">Cancel</button></div>
+<h2 id="heading">Name your project</h2>
+<div id="identity">
+<label for="name">Project name</label><input id="name" maxlength="80" required placeholder="Juniper Library">
+<p>SecAudit will create a dedicated engagement in DefectDojo when you save. Your project name and scope stay local.</p>
+<label class="check"><input type="checkbox" id="test"> This is a test project</label></div>
+<div id="scope" hidden>
+<p>Enter one rule per line or separate rules with commas.</p>
+<label for="allow">Allowed domains, IP addresses and ranges</label>
+<textarea id="allow" required rows="4" placeholder="*.example.test&#10;192.0.2.10&#10;198.51.100.0/28">{{policy.allow|join('\n') if policy}}</textarea>
+<small>Use CIDR for ranges. A wildcard includes one level only.</small>
+<label for="exclude">Always exclude (optional)</label>
+<textarea id="exclude" rows="2" placeholder="private.example.test">{{policy.exclude|join('\n') if policy}}</textarea><small>Exclusions take priority over allowed rules.</small></div>
+<div id="diff" hidden><p>Changes apply to future imports. Earlier records keep their original scope. Open previews must be repeated.</p><div id="changes"></div></div>
+<div role="alert"></div>
+<div class="actions"><button type="button" id="back" class="quiet">Back</button><button id="continue">Next</button></div>
+</form></dialog>
+{% endblock %}
