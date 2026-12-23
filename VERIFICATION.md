@@ -149,3 +149,11 @@ Source ccd12e6 based on main d42d321. Windows, Python 3.14.0. 66 unittest cases 
 Ran checks/browser_3a.py via Playwright 1.66.1 and Chromium 160.0.8195.19 against a temporary Flask server with a separate SQLite fixture. Verified failed and successful login, two-step test project creation, project switching, scope review and persistence, rejection of invalid input, light/dark/system theme changes, mobile width, logout and protected access after logout. No page script errors. Screenshots were saved outside Git. The three Home examples are synthetic local rows. Live volumes were never mounted in the trial. Live DefectDojo integration and other browser engines were not tested.
 
 3B is pending approval. No merge.
+
+## Stage 3A follow-up · automatic engagement creation
+
+Source b943634 on the same workspace branch. On Windows with Docker Desktop and DefectDojo 3.6.200 the restricted account could see one product and already had engagement creation rights. No permission change or administrator token was used. Chromium submitted one new synthetic project with no engagement ID. The response returned 201. The first browser harness lost access to the response body during navigation. Independent readback confirmed the project link, zero tests and counts increasing from 14 to 15 in both systems. An identical retry returned 200 with the same project and no duplicate. The existing 94 uploads remained present and upload 83 was Unconfirmed. Containers stopped with exit 0. No cleanup of deployment data.
+
+Fixture tests initially needed a missing test helper and a JavaScript async handler fix. After correction Chromium 160.0.8195.19 passed simulated offline, explicit rejection and retry, checking no projects appeared before success. HTTP tests cover a lost response and ambiguous matches. An uncertain request without a visible match remains reserved and needs manual review. No live failure was deliberately induced.
+
+70 unittest cases passed. pip check, pip-audit, Node syntax, Docker build, Compose validation and staged diff checks passed. Browser automation was run separately from CI. No 3B work or merge.
