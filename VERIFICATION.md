@@ -119,3 +119,25 @@ Implementation 1415d3e on Windows with Python 3.14.0. Local python -m unittest p
 * Synthetic report for documentation address 192.0.2.1 produced Tested for 443/tcp and 80/tcp only. The returned project matrix left the other six tools Not tested. No safety conclusion follows.
 * Coverage reads made zero HTTP requests with an endpoint 404 queued. The earlier endpoint-detail failure remains unexplained beyond the documented lookup limitations. No live coverage migration or restore test was performed.
 * Phase D pending owner review. No Phase E work or merge.
+
+## Stage 2 Phase E · Windows live acceptance, 23 December 2026
+
+See [Stage 2 scorecard](STAGE2.md). Started from 849be0d. Windows Python 3.14.0, Docker Desktop Linux containers, DefectDojo 3.6.200. Before startup, archived the four stopped volumes with read-only mounts, copied private configuration including fingerprint key and captured SQLite separately outside Git. Verified private files against originals, checked the archive database against the independent copy, ran SQLite integrity checks and verified the checksum manifest. No restore attempted.
+
+The migration created the attestations table. All 87 original upload rows compared equal, including upload 83 Unconfirmed. Compared the complete retrievable local revision maps (3,015 identities and 3,017 versions, identified by upload and finding) and 12,215 PostgreSQL finding IDs, test associations and active flags before and after migration. No differences. Untracked older records were compared as upload rows, not counted as reconstructed history.
+
+A new synthetic project and engagement had zero tests before and after preview. The owner confirmed all seven matching previews. Each was rechecked before submission. All returned HTTP 201. Counts are records, except Nmap uses hosts.
+
+| Format | Accepted / excluded / rejected | Dojo active findings | Coverage | JSON rows |
+|---|---|---|---|---|
+| Nmap XML | 1 / 0 / 0 | 1 | Tested for two listed TCP ports | 1 |
+| Subfinder text | 1 / 0 / 0 | Local inventory | Unknown | 1 |
+| Gitleaks JSON | 2 / 0 / 0 | 2 | Unknown | 2 |
+| Semgrep JSON | 1 / 0 / 0 | 1 | Unknown | 1 |
+| Trivy JSON | 1 / 0 / 0 | 1 | Unknown | 1 |
+| Nuclei JSON | 1 / 0 / 0 | 1 | Unknown | 1 |
+| ZAP XML | 1 / 0 / 0 | 1 | Unknown | 1 |
+
+The live import preceded the final metadata and service-label refinements. The rebuilt 6a91d93 app rechecked all seven JSON exports for equality, coverage and readback without a second send. The private snapshots showed 94 uploads and 12,222 findings after the approved batch. All original rows and revision maps still matched. Beat showed zero restarts. All Compose containers exited 0 and were retained.
+
+Final local checks passed with 63 tests via python -m unittest, pip check, pip-audit -r requirements.txt, Compose validation, Docker app build and staged diff check. Live test exports and backup files remain outside Git.
