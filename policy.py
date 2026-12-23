@@ -111,6 +111,7 @@ def sanitize(raw, scope):
         raise ValueError from exc
     out = ET.Element("nmaprun", scanner="nmap", start=str(start))
     rejected = []
+    checked = {}
     for index, host in enumerate(root.findall("host"), 1):
         if index > 1000:
             raise ValueError
@@ -122,8 +123,30 @@ def sanitize(raw, scope):
             rejected.append({"record": index, **error})
         else:
             out.append(item)
+            asset = item.find("address").get("addr")
+            checked.setdefault(asset, set()).update(
+                str(int(port.get("portid"))) + "/" + port.get("protocol")
+                for port in host.findall("ports/port"))
     version = root.get("version", "")
+    # Retain only the run outcome and time, never arguments or error text.
+    finishes = root.findall("runstats/finished")
+    outcome, ended = None, None
+    if len(finishes) == 1 and len(root.findall("runstats")) == 1:
+        record = finishes[0]
+        if record.get("exit") in ("success", "error"):
+            outcome = record.get("exit")
+        if re.fullmatch("[0-9]{1,11}", record.get("time", "")):
+            ended = int(record.get("time"))
+    hosts = root.findall("host")
+    summary = root.findall("runstats/hosts")
+    complete = (len(checked) == len(hosts) and len(summary) == 1 and len(finishes) == 1
+                and not finishes[0].get("errormsg") and summary[0].get("total") == str(len(hosts))
+                and summary[0].get("up") == str(len(hosts)) and summary[0].get("down") == "0"
+                and all(len(h.findall("status")) == 1 and h.find("status").get("state") == "up"
+                        for h in hosts))
     return ET.tostring(out), {
+        "checked_ports": {asset: sorted(ports) for asset, ports in checked.items()},
+        "run": {"outcome": outcome, "ended": ended, "start": start, "hosts_complete": complete},
         "tool": "Nmap", "version": version if re.fullmatch(r"\d{1,3}\.\d{1,3}", version) else None,
         "scan_time": timestamp, "accepted": len(out), "excluded": rejected,
     }

@@ -1,6 +1,6 @@
 # SecAudit · Stage 1 foundation
 
-Single-owner, local management of existing reports. No target traffic, DNS lookups, AI or user interface. Coverage remains Unknown. An empty result proves nothing about safety.
+Single-owner, local management of existing reports. No target traffic, DNS lookups, AI or user interface. See Phase D for evidence-based coverage. An empty result proves nothing about safety.
 
 ## Windows 11 trial (live trial completed on 22 December 2026)
 
@@ -58,7 +58,7 @@ On Linux x86-64 use the same Compose file, python3.14 and the bin directory of e
 * An exact name matches itself. A leading wildcard matches exactly one label, excluding the apex and deeper names. ASCII names are case-insensitive. Unicode and IDNA labels are rejected. Every listed name and IP must independently match an allow rule. Exclusions override all allows.
 * POST /projects accepts name, engagement, allow and exclude. POST /projects/{id}/uploads takes raw application/xml up to 2,000,000 bytes and 1,000 hosts. See acceptance.py for the login and header contract. Use non-sensitive project names.
 * The [pinned parser](https://github.com/DefectDojo/django-DefectDojo/blob/3.6.200/dojo/tools/nmap/parser.py) expects IPv4. Stage 1 accepts a numeric start time, one IPv4 per host and open TCP/UDP records. Only the exact empty Nmap DOCTYPE marker is stripped in the prolog. Other declarations and entities are rejected. The literal localhost PTR on 127.0.0.1 is ignored while the IP still requires authorization. Service text, hostnames, scripts, arguments and banners never enter the rebuilt XML. IPv6 rules are supported in policy only. Exclusions include record number, reason and where valid the excluded IP in local metadata.
-* DefectDojo owns findings. SQLite holds project rules, engagement mapping, keyed upload identifier, timing, import state, test ID and rejection metadata. The first 50 findings return IDs, severity and Needs review only. Check truncated and total. No automatic closure is requested. No status or coverage conclusions are inferred.
+* DefectDojo owns findings. SQLite holds project rules, engagement mapping, keyed upload identifier, timing, import state, test ID and rejection metadata. The first 50 findings return IDs, severity and Needs review only. Check truncated and total. No automatic closure is requested. Finding counts never establish coverage.
 
 See [verification](VERIFICATION.md) for outstanding work.
 
@@ -72,7 +72,7 @@ Use a non-staff Dojo account with membership in the intended product only. The p
 
 For a new account, start Dojo first and stop the app. Create a separate empty control product with no shared membership. Run service_account.py with the assigned product ID, the control product ID and a new dedicated username as positional arguments. Supply the local administrator token only at the hidden prompt. The helper creates the account with an unretained random password, adds membership, checks product access and denial, then replaces the private app token. Run this while no one is editing memberships. If interrupted, check the new account and membership in Dojo before retrying. Recreate the app container to load the token. Replacing a file does not revoke an administrator credential in Dojo.
 
-POST /projects/{pid}/uploads/{source}/reimport accepts supported finding reports. Use the original local upload ID as source. A changed file sent as a new upload creates a new test. Confirmed updates compare keyed record identities and isolate changes in a new test. HTTP 502 requires reconciliation before retrying. Coverage remains Unknown.
+POST /projects/{pid}/uploads/{source}/reimport accepts supported finding reports. Use the original local upload ID as source. A changed file sent as a new upload creates a new test. Confirmed updates compare keyed record identities and isolate changes in a new test. HTTP 502 requires reconciliation before retrying. See Phase D for evidence-based coverage.
 
 The Python application resolves nginx at startup and limits ordinary Python socket connections to those addresses on the configured port. Restart the app if nginx is assigned a different address. This guard is defense in depth and does not enforce network policy on native code or other containers.
 
@@ -152,3 +152,27 @@ For a tracked finding baseline, use the authenticated GET routes below. These vi
 * `/uploads/{id}/report` exports the latest JSON details across the baseline. Clients requiring a single historical upload must switch to `/uploads/{id}/snapshot`. The original test readback at `/uploads/{id}` remains remote evidence.
 
 **Include the local revision history in every backup.** Preserve a consistent copy of the settings volume containing /data/settings.db (including uploads, decisions and local key checks) alongside the matching DefectDojo database, media and configuration. Stop writers for a coordinated backup or use SQLite's online backup API with appropriate consistency controls. Protect the original fingerprint key separately in secure backup storage. Restoring only DefectDojo loses local severity and fix changes. Validate a restore in isolation by comparing history, latest reports and recovery states before allowing imports.
+
+## Phase D · coverage evidence
+
+Phase C accepted. DefectDojo can display outdated severity and remediation because revisions live in SQLite. Use the current local views. Include the attestations table in the settings backup. Stage 5 must exercise a coordinated restore with the original fingerprint key, local history, decisions, attestations and matching Dojo data. Restore remains untested.
+
+Use authenticated GET /projects/{id}/coverage for the latest retained upload per asset and tool in import order. GET /uploads/{id}/coverage shows the underlying report evidence without manual overrides. Both read SQLite only. The finding report's general coverage field makes no project-wide assurance. The project matrix is the authoritative scoped view.
+
+Exact allowed hosts and addresses plus observed assets receive seven rows each. CIDRs and wildcard rules are boundaries and are never expanded. File paths and package targets identify project-local assets. The last upload replaces the displayed scope for its pair. Consult older upload evidence separately. An unconfirmed attempt is Unknown even when a previous upload succeeded. Discarded and retried attempts remain in history. Older uploads with no retained evidence are listed separately as Unknown and do not grant coverage.
+
+| Tool and format | What the export establishes | Completion decision |
+|---|---|---|
+| Nmap XML | Accepted IPv4 host and individual TCP/UDP port records, including explicit closed and filtered observations on retained hosts. No inferred ranges or scripts. | Tested only with one successful finished marker, ordered start and finish, no error message, matching total/up/down accounting for distinct retained up hosts and no skipped records. |
+| Subfinder text or JSONL | Reported names only | Unknown. No provider completion or exhaustive enumeration evidence. Inventory cannot be manually upgraded. |
+| Nuclei JSON or JSONL | Keyed template identifier and sanitized matched location | Unknown. A match omits other attempts and completion. A manual claim covers only the listed pairs. |
+| ZAP traditional XML | Alert plugin IDs and sanitized instance locations | Unknown. Alerts cannot prove crawl or analysis completion. |
+| Semgrep JSON | Relative file, rule and line | Unknown for ordinary results. Analysis errors with retained records give Partial. No errors alone cannot establish file or rule completeness. |
+| Gitleaks JSON | Relative file, rule and line | Unknown. Findings omit completion and revision range. |
+| Trivy JSON | Relative target and retained advisory or configuration identifiers | Unknown. Results cannot establish completion of all analyzers. |
+
+A report's completion marker is a claim by its producer. It is not independently authenticated. Tested applies only to the listed observations and never means secure. Partial signals incomplete host accounting or skipped records. Failed requires explicit run failure. Missing proof, future or invalid times, evidence over 30 days old, and incomplete imports remain Unknown. A stale success ages out at read time. Not tested means no attributed evidence in this project. A failed import does not prove the tool failed. Previews and empty reports never grant coverage. With no accepted records the app returns a validation response and keeps earlier history intact. Hosts without any supported open port are still outside the importer and receive no positive coverage.
+
+For an imported findings-only report with external evidence of completion, the owner may POST to /uploads/{id}/coverage/confirm using the usual authenticated headers and JSON fields confirm (true), asset, scope (the exact returned list) and finished (UTC Unix seconds). One attestation per asset and upload is allowed. Partial, failed, unconfirmed, inventory and Nmap reports cannot be upgraded. The project row explicitly labels Owner manual confirmation, retains the underlying report status and expires after 30 days. No action writes to DefectDojo.
+
+The earlier HTTP 404 was a DefectDojo endpoint-detail lookup by numeric reference. The pinned API filters endpoint objects by visibility and has a location compatibility route that only exposes URL-backed references when enabled. A finding reference alone cannot establish that the corresponding detail object is retrievable. The 404 did not identify the exact cause. It says nothing about whether a host responded. Evidence comes from sanitized local reports without endpoint requests, DNS or host contact.

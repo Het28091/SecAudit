@@ -6,6 +6,7 @@ from defusedxml.ElementTree import fromstring
 from defusedxml.common import DefusedXmlException
 
 from reports import Excluded, fingerprint, prepare, snapshot, unique
+from evidence import observations
 
 
 def parse_json(raw):
@@ -126,13 +127,14 @@ def review(kind, raw, scope, key, root=None, known=(), latest=None):
         except (AttributeError, KeyError, TypeError, RecursionError, DefusedXmlException,
                 ET.ParseError, LookupError) as exc:
             raise ValueError from exc
-        if not rows and not excluded and not rejected:
+        if not rows and not excluded and not rejected and not raw.strip():
             raise ValueError
         info = {"tool": kind}
         payload = None
     info.update(accepted=len(rows), excluded=excluded, rejected=rejected)
     if kind.startswith("subfinder"):
         info["hosts"] = rows
+        info["evidence"] = observations(kind, rows, info)
         return None, info
     if kind == "gitleaks" and rows:
         # Apply cross-record secret masking too, including values from rejected rows.
@@ -169,4 +171,6 @@ def review(kind, raw, scope, key, root=None, known=(), latest=None):
                 record_tags=tags, observations=revisions)
     if kind != "nmap":
         info.update(schema=2, details=snapshot(kind, combine(kind, rows)) if rows else [])
+    info["evidence"] = observations(kind, rows, info)
+    info.pop("checked_ports", None)
     return combine(kind, new, payload), info

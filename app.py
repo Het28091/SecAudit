@@ -17,6 +17,7 @@ from policy import Scope
 from reports import TYPES, fingerprint
 from preview import review
 from reconcile import install, revisions, inspect
+import evidence as coverage
 
 
 def outbound_policy(addresses):
@@ -54,6 +55,10 @@ def create_app(database, key, password_hash, dojo, fingerprint_key):
             id INTEGER PRIMARY KEY, project INTEGER, sha256 TEXT, metadata TEXT,
             created TEXT DEFAULT CURRENT_TIMESTAMP, state TEXT, test INTEGER,
             UNIQUE(project, sha256));
+        CREATE TABLE IF NOT EXISTS attestations(
+            id INTEGER PRIMARY KEY, project INTEGER, upload INTEGER, asset TEXT,
+            tool TEXT, finished INTEGER, created TEXT DEFAULT CURRENT_TIMESTAMP,
+            UNIQUE(upload,asset));
         CREATE TABLE IF NOT EXISTS decisions(
             id INTEGER PRIMARY KEY, upload INTEGER, action TEXT, evidence TEXT,
             created TEXT DEFAULT CURRENT_TIMESTAMP);
@@ -205,7 +210,7 @@ def create_app(database, key, password_hash, dojo, fingerprint_key):
             payload, info = review(kind, raw, Scope(**json.loads(row["policy"])), project_key,
                                    request.headers.get("X-SecAudit-Repo-Root"), known, known)
         except (ValueError, OverflowError, RecursionError):
-            return {"counts": {"accepted": 0, "excluded": 0, "rejected": 1},
+            return {"coverage": "Unknown", "counts": {"accepted": 0, "excluded": 0, "rejected": 1},
                     "rejected": [{"reason": "Invalid report envelope or import limit exceeded"}]}, 400
         if source is not None:
             info["reimport_of"] = source
@@ -228,6 +233,7 @@ def create_app(database, key, password_hash, dojo, fingerprint_key):
         summary["counts"] = {"accepted": info["accepted"], "excluded": len(info["excluded"]),
                              "rejected": len(info["rejected"])}
         summary["accepted_reason"] = "Valid records assigned to this project and within its applicable scope"
+        summary["coverage"] = "Unknown"
         if not info["accepted"]:
             return summary, 422
         token = secrets.token_urlsafe(32)
@@ -306,7 +312,7 @@ def create_app(database, key, password_hash, dojo, fingerprint_key):
                 "INSERT INTO uploads(project,sha256,metadata,state) VALUES(?,?,?,?)",
                 (pid, digest, json.dumps(info), state)).lastrowid
         if state == "Inventory":
-            return {"id": uid, "coverage": "Unknown", **info}, 201
+            return {"id": uid, "coverage": coverage.summary(info, state), **info}, 201
         test = None
         try:
             if previous is not None and not info["new"]:
@@ -319,21 +325,22 @@ def create_app(database, key, password_hash, dojo, fingerprint_key):
             with g.db:
                 g.db.execute("UPDATE uploads SET state='Unconfirmed', test=? WHERE id=?",
                              (test, uid))
-            return {"id": uid, "error": "Import unconfirmed. Reconcile in DefectDojo."}, 502
+            return {"id": uid, "coverage": "Unknown",
+                    "error": "Import unconfirmed. Reconcile in DefectDojo."}, 502
         with g.db:
             g.db.execute("UPDATE uploads SET state='Imported',test=? WHERE id=?", (test, uid))
         if kind != "nmap" and info["new"] and result["total"] != info["new"]:
             result["warning"] = "Record count differs. Review grouping or missing findings."
-        return {"id": uid, "test": test, "coverage": "Unknown",
+        return {"id": uid, "test": test, "coverage": coverage.summary(info, "Imported"),
                 **{k: v for k, v in info.items() if k != "record_tags"}, **result}, 201
 
     @app.get("/uploads/<int:uid>")
     def read(uid):
-        row = g.db.execute("""SELECT test,engagement,metadata FROM uploads
+        row = g.db.execute("""SELECT test,engagement,metadata,state FROM uploads
             JOIN projects ON project=projects.id WHERE uploads.id=?""", (uid,)).fetchone()
         if not row or not row["test"]:
             abort(404)
-        return {"test": row["test"], "coverage": "Unknown",
+        return {"test": row["test"], "coverage": coverage.summary(json.loads(row["metadata"]), row["state"]),
                 "details": json.loads(row["metadata"]).get("details", []),
                 **dojo.read(row["test"], row["engagement"])}
 
@@ -347,9 +354,10 @@ def create_app(database, key, password_hash, dojo, fingerprint_key):
         if info.get("schema") != 2:
             return {"error": "No local details for this upload"}, 409
         return {"upload": uid, "created": row["created"], "tool": info["tool"],
-                "coverage": "Unknown", "details": info["details"]}
+                "coverage": coverage.summary(info, "Imported"), "details": info["details"]}
 
     install(app, dojo)
+    coverage.install(app)
     return app
 
 
