@@ -15,7 +15,7 @@ from werkzeug.security import check_password_hash
 from dojo import Dojo, DojoError
 from policy import Scope
 from reports import TYPES, fingerprint
-from preview import review
+from preview import review, detect
 from reconcile import install, revisions, inspect
 import evidence as coverage
 import workspace
@@ -190,6 +190,20 @@ def create_app(database, key, password_hash, dojo, fingerprint_key):
     @app.post("/projects/<int:pid>/uploads/<int:source>/reimport")
     def upload(pid, source=None):
         kind = request.headers.get("X-SecAudit-Format", "nmap")
+        automatic = kind == "auto"
+        raw = request.get_data(cache=False)
+        if automatic:
+            if request.mimetype != "application/octet-stream":
+                abort(415)
+            if len(raw) > 2_000_000:
+                abort(413)
+            raw = raw.removeprefix(b"\xef\xbb\xbf")
+            try:
+                kind = detect(raw)
+            except (ValueError, RecursionError, OverflowError):
+                return {"error": "Unrecognized or ambiguous report. Check the export format.",
+                        "counts": {"accepted": 0, "excluded": 0, "rejected": 1},
+                        "rejected": [{"reason": "Cannot identify a supported report."}]}, 400
         zap_help = {"error": "ZAP XML only. In ZAP choose Report > Generate Report, select "
                     "Traditional XML Report, generate it and upload the .xml file."}
         if kind == "zap-json" or (kind == "zap-xml" and request.is_json):
@@ -200,7 +214,7 @@ def create_app(database, key, password_hash, dojo, fingerprint_key):
         mime = "application/xml" if xml_format else "application/json"
         if kind == "subfinder-txt":
             mime = "text/plain"
-        if request.mimetype != mime or (source is not None and kind not in TYPES):
+        if (not automatic and request.mimetype != mime) or (source is not None and kind not in TYPES):
             abort(415)
         row = workspace.lookup(pid)
         if not row:
@@ -225,7 +239,6 @@ def create_app(database, key, password_hash, dojo, fingerprint_key):
                     and kind in ("zap-xml", "nuclei-json", "nuclei-jsonl")):
                 return {"error": "Older identities. Preserve this test and start a fresh baseline."}, 409
             generation, known, _ = revisions(g.db, pid, baseline)
-        raw = request.get_data(cache=False)
         if kind == "zap-xml" and raw.lstrip().startswith((b"{", b"[")):
             return zap_help, 415
         project_key = hmac.digest(fingerprint_key, f"project:{pid}".encode(), "sha256")
@@ -233,7 +246,7 @@ def create_app(database, key, password_hash, dojo, fingerprint_key):
             payload, info = review(kind, raw, Scope(**json.loads(row["policy"])), project_key,
                                    request.headers.get("X-SecAudit-Repo-Root"), known, known)
         except (ValueError, OverflowError, RecursionError):
-            return {"coverage": "Unknown", "counts": {"accepted": 0, "excluded": 0, "rejected": 1},
+            return {"tool": kind, "coverage": "Unknown", "counts": {"accepted": 0, "excluded": 0, "rejected": 1},
                     "rejected": [{"reason": "Invalid report envelope or import limit exceeded"}]}, 400
         if source is not None:
             info["reimport_of"] = source
@@ -267,7 +280,7 @@ def create_app(database, key, password_hash, dojo, fingerprint_key):
                 return {"error": "Cancel an outstanding preview or wait for expiry."}, 429
             previews[token] = (session["nonce"], time.monotonic()+300, pid, kind,
                                row["engagement"], payload, info, digest, previous, generation,
-                               row["version"], timer)
+                               row["version"], automatic, timer)
         timer.start()
         return {"preview": token, "expires_in": 300, "project": pid,
                 "engagement": row["engagement"], **summary}
@@ -289,9 +302,22 @@ def create_app(database, key, password_hash, dojo, fingerprint_key):
             entry[-1].cancel()
         if cancel:
             return "", 204
-        _, expiry, pid, kind, engagement, payload, info, digest, previous, known_count, version, _timer = entry
+        _, expiry, pid, kind, engagement, payload, info, digest, previous, known_count, version, automatic, _timer = entry
         if time.monotonic() >= expiry:
             abort(410)
+        if automatic and payload is not None:
+            if g.db.execute("SELECT 1 FROM uploads WHERE project=? AND state IN ('Pending','Unconfirmed')",
+                            (pid,)).fetchone():
+                return {"error": "Check the outstanding import before proceeding."}, 409
+            try:
+                remote = dojo.request("GET", f"engagements/{engagement}/")
+                if remote.get("id") != engagement:
+                    raise DojoError
+            except DojoError:
+                return {"error": "DefectDojo is offline or the project is unavailable. Nothing was sent. "
+                        "Check the connection and preview the file again."}, 503
+            if time.monotonic() >= expiry:
+                abort(410)
         g.db.execute("BEGIN IMMEDIATE")
         project_row = workspace.lookup(pid)
         if not project_row or project_row["engagement"] != engagement or project_row["version"] != version:

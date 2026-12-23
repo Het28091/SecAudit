@@ -3,11 +3,25 @@ import unittest
 
 from fixtures_b import examples
 from policy import Scope
-from preview import review
+from preview import detect, review
 from test_local_fields import cases
 
 
 class PreviewTests(unittest.TestCase):
+    def test_detect_supported_reports(self):
+        for kind, raw in list(examples("SAMPLE")) + list(cases_as_pairs()):
+            with self.subTest(kind=kind):
+                self.assertEqual(detect(raw), kind)
+        self.assertEqual(detect(b'{"site": []}'), "zap-json")
+
+    def test_unrecognized_or_conflicting_input(self):
+        for raw in (b"", b"[]", b"broken", b"<other/>", b'{"results":[],"Results":[]}',
+                    b'[{"Secret":"synthetic"},{"template-id":"sample"}]',
+                    b'{"host":"a.example.test","matched-at":"a.example.test"}',
+                    b'{"host":"a.example.test","host":"b.example.test"}'):
+            with self.subTest(raw=raw), self.assertRaises(ValueError):
+                detect(raw)
+
     def preview(self, kind, raw, known=()):
         return review(kind, raw, Scope(["*.example.test", "192.0.2.0/24"], ["b.example.test"]),
                       bytes(32), known=known)

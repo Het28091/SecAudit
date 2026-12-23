@@ -40,7 +40,7 @@ if (el('login')) {
   };
 } else {
   el('logout').onclick = () => send('/logout', {}, document, el('logout'));
-  if (el('switch')) el('switch').onchange = event => location.assign('/?project=' + event.target.value);
+  if (el('switch')) el('switch').onchange = event => location.assign('/?project=' + event.target.value + (el('upload') ? '&view=upload' : ''));
   const dialog = document.querySelector('dialog');
   const form = el('project');
   const rules = text => [...new Set(text.split(/[,\n]/).map(x => x.trim()).filter(Boolean))];
@@ -70,7 +70,7 @@ if (el('login')) {
     dialog.showModal();
     show(edit ? 'scope' : 'identity');
   }
-  el('new').onclick = () => openProject(false);
+  if (el('new')) el('new').onclick = () => openProject(false);
   if (el('edit')) el('edit').onclick = () => openProject(true);
   el('close').onclick = () => dialog.close();
   el('back').onclick = () => show(editing ? 'scope' : 'identity');

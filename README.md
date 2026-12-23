@@ -215,3 +215,13 @@ The separate browser check uses an isolated temporary SQLite database, simulated
 
 * 3C must let the owner reopen or reverse every finding decision, requiring a reason and retaining the complete history.
 * 3E must put the coverage summary and unresolved imports on page one of every report, including explicit zero counts.
+
+## Stage 3B · upload an existing report
+
+Sign in and select the project by name. Choose Upload a report, then drop or select one file up to 2,000,000 bytes. The local server detects report structure instead of relying on file extensions. Confirm the detected tool and project before continuing. This flow starts a new import. Use the existing explicit reimport workflow for baseline updates.
+
+Review accepted, excluded and rejected counts and the paginated record reasons. Nothing is sent to DefectDojo while previewing. Cancel or replace the file to abandon a preview. If no records qualify, confirmation is unavailable. ZAP requires Traditional XML. Some empty or ambiguous files cannot be identified. Subfinder saves local inventory only.
+
+The preview is bound to the signed-in session and scope version and expires after five minutes. After confirmation the browser upload workflow checks the assigned engagement before sending a findings report. If that check fails, reconnect and preview again. If the response is lost after submission, verify what arrived before retrying. A pending import can block later confirmations. An empty result never establishes safety.
+
+Run checks/browser_3b.py with a separate screenshot output folder and optionally a Chromium executable in a Playwright test environment with port 8090 free. This uses a synthetic destination and temporary database. No live deployment credentials are needed.

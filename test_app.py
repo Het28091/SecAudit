@@ -217,6 +217,24 @@ class ApiTests(unittest.TestCase):
         self.assertFalse(self.server.calls)
         self.assertFalse(self.get("/uploads").json["uploads"])
 
+    def test_auto_preview_offline_and_recovery(self):
+        self.setup_project()
+        def ticket():
+            result = self.client.post("/projects/1/uploads", data=XML,
+                headers={**HEADERS, "X-SecAudit-Format": "auto"}, base_url=BASE,
+                content_type="application/octet-stream")
+            self.assertEqual(result.status_code, 200)
+            return dict(preview=result.json["preview"], confirm=True)
+
+        first = ticket()
+        self.assertFalse(self.server.calls)
+        self.server.replies[:0] = [(503, {}), (200, {"id": 9})]
+        self.assertEqual(self.post("/imports/confirm",json=first).status_code, 503)
+        self.assertEqual(self.get("/uploads").json["uploads"], [])
+        self.assertEqual(self.post("/imports/confirm",json=first).status_code, 404)
+        self.assertEqual(self.post("/imports/confirm",json=ticket()).status_code, 201)
+        self.assertEqual(sum(bool(body) for _, body, _ in self.server.calls), 1)
+
     def test_failed_delta_preserves_existing(self):
         self.setup_project()
         self.upload()
