@@ -21,7 +21,7 @@ async function send(path, data, form, button) {
     if (!response.ok) {
       const message = await response.json().catch(() => ({}));
       alert.textContent = path === '/login' ? 'Incorrect password. Please try again.' :
-        response.status === 409 ? message.error || 'Reload and try again.' :
+        [409,503].includes(response.status) ? message.error || 'Reload and try again.' :
         'Check the project details and scope. Use valid domains, addresses or CIDR ranges.';
       return;
     }
@@ -74,7 +74,7 @@ if (el('login')) {
   if (el('edit')) el('edit').onclick = () => openProject(true);
   el('close').onclick = () => dialog.close();
   el('back').onclick = () => show(editing ? 'scope' : 'identity');
-  form.onsubmit = event => {
+  form.onsubmit = async event => {
     event.preventDefault();
     if (stage === 'identity') return show('scope');
     const data = policy();
@@ -83,8 +83,13 @@ if (el('login')) {
       return;
     }
     if (!editing) {
-      return send('/projects', {...data, name:el('name').value, engagement:Number(el('engagement').value),
-        test:el('test').checked}, form, el('continue'));
+      const submit = el('continue');
+      submit.textContent = 'Creating…';
+      el('back').disabled = el('close').disabled = true;
+      await send('/projects', {...data, name:el('name').value, test:el('test').checked}, form, submit);
+      submit.textContent = 'Create project';
+      el('back').disabled = el('close').disabled = false;
+      return;
     }
     if (stage === 'scope') {
       const changes = el('changes');

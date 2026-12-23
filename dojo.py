@@ -1,11 +1,21 @@
 """The only outbound client. Fixed origin, no ambient credentials or redirects."""
 import json
+from datetime import datetime, timezone
 
 import requests
+from urllib3.exceptions import NewConnectionError
 
 
 class DojoError(Exception):
     pass
+
+
+class Rejected(DojoError):
+    """The service explicitly declined a request."""
+
+
+class NotConnected(DojoError):
+    """The HTTP connection was never established."""
 
 
 class Dojo:
@@ -19,7 +29,9 @@ class Dojo:
                 client.trust_env = False
                 with client.request(method, self.origin + path, headers={
                     "Authorization": "Token " + self.token, "Accept": "application/json"
-                }, timeout=(3, 300 if method == "POST" else 30), stream=True, allow_redirects=False, **kwargs) as response:
+                }, timeout=(3, 300 if path == "import-scan/" else 30), stream=True, allow_redirects=False, **kwargs) as response:
+                    if response.status_code in (400, 401, 403, 404, 405, 422, 429):
+                        raise Rejected
                     if response.status_code not in (200, 201):
                         raise DojoError
                     data = bytearray()
@@ -31,8 +43,39 @@ class Dojo:
                     if not isinstance(result, dict):
                         raise DojoError
                     return result
+        except requests.ConnectionError as exc:
+            if isinstance(exc, requests.ConnectTimeout) or (
+                    exc.args and isinstance(getattr(exc.args[0], "reason", None), NewConnectionError)):
+                raise NotConnected from exc
+            raise DojoError from exc
         except (requests.RequestException, ValueError, RecursionError) as exc:
             raise DojoError from exc
+
+    def project_product(self):
+        products = self.request("GET", "products/", params={"limit": 2})
+        rows = products.get("results")
+        if (products.get("count") != 1 or not isinstance(rows, list) or len(rows) != 1
+                or not isinstance(rows[0], dict) or type(rows[0].get("id")) is not int):
+            raise Rejected
+        return rows[0]["id"]
+
+    def find_engagement(self, product, name):
+        matches = [item["id"] for item in self.pages("engagements/", {"product": product, "name": name})
+                   if item.get("product") == product and item.get("name") == name]
+        if len(matches) > 1:
+            raise DojoError
+        return matches[0] if matches else None
+
+    def create_engagement(self, product, name):
+        today = datetime.now(timezone.utc).date().isoformat()
+        item = self.request("POST", "engagements/", json={
+            "name": name, "product": product, "target_start": today, "target_end": today,
+            "status": "In Progress", "engagement_type": "Interactive",
+            "deduplication_on_engagement": True})
+        if (item.get("product") != product or item.get("name") != name
+                or type(item.get("id")) is not int or item["id"] <= 0):
+            raise DojoError
+        return item["id"]
 
     def pages(self, path, query):
         seen, total = set(), None

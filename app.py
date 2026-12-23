@@ -56,6 +56,9 @@ def create_app(database, key, password_hash, dojo, fingerprint_key):
             id INTEGER PRIMARY KEY, project INTEGER NOT NULL, previous TEXT NOT NULL,
             replacement TEXT NOT NULL, created TEXT DEFAULT CURRENT_TIMESTAMP);
         CREATE TABLE IF NOT EXISTS test_projects(project INTEGER PRIMARY KEY);
+        CREATE TABLE IF NOT EXISTS project_requests(
+            name TEXT PRIMARY KEY, product INTEGER NOT NULL, marker TEXT NOT NULL UNIQUE,
+            spec TEXT NOT NULL, state TEXT NOT NULL, project INTEGER);
         CREATE TABLE IF NOT EXISTS uploads(
             id INTEGER PRIMARY KEY, project INTEGER, sha256 TEXT, metadata TEXT,
             created TEXT DEFAULT CURRENT_TIMESTAMP, state TEXT, test INTEGER,
@@ -160,13 +163,19 @@ def create_app(database, key, password_hash, dojo, fingerprint_key):
         name, engagement = body.get("name"), body.get("engagement")
         if (not isinstance(name, str) or not 1 <= len(name.strip()) <= 80
                 or not name.isprintable() or "<" in name or ">" in name
-                or type(engagement) is not int or not 0 < engagement < 2**31):
+                or ("engagement" in body and
+                    (type(engagement) is not int or not 0 < engagement < 2**31))):
             raise ValueError
         policy = dict(allow=body.get("allow"), exclude=body.get("exclude", []))
         if type(body.get("test", False)) is not bool:
             abort(400)
         Scope(**policy)
+        if "engagement" not in body:
+            return workspace.create_project(dojo, name.strip(), policy, body.get("test", False))
         with g.db:
+            g.db.execute("BEGIN IMMEDIATE")
+            if g.db.execute("SELECT 1 FROM project_requests WHERE name=?", (name.strip(),)).fetchone():
+                abort(409)
             cursor = g.db.execute("INSERT INTO projects(name,engagement,policy) VALUES(?,?,?)",
                                   (name.strip(), engagement, json.dumps(policy)))
             if body.get("test"):

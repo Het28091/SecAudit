@@ -1,11 +1,83 @@
-"""Local owner workspace. No calls to external services."""
+"""Local owner workspace and recoverable creation in the assigned product."""
 import json
+import secrets
 from collections import Counter
 
 from flask import abort, g, render_template, request, session
 
 from policy import Scope
+from dojo import DojoError, NotConnected, Rejected
 from evidence import coverage_matrix
+
+
+def create_project(dojo, name, policy, test):
+    """Reserve a unique request before POST. Never repeat an uncertain write."""
+    spec = json.dumps([policy, test], sort_keys=True)
+    db = g.db
+    conflict = {"error": "That name is already in use. Check the project or choose another name."}, 409
+    uncertain = {"error": "We could not confirm creation. Retry with the same details to check "
+                 "DefectDojo. No second engagement will be sent while the result is uncertain."}, 503
+    try:
+        product = dojo.project_product()
+    except Rejected:
+        return {"error": "The service account needs access to exactly one DefectDojo product. "
+                "Check its connection and product assignment."}, 503
+    except DojoError:
+        return {"error": "Cannot reach DefectDojo. Check that it is running, then retry."}, 503
+
+    with db:
+        db.execute("BEGIN IMMEDIATE")
+        prior = db.execute("SELECT * FROM project_requests WHERE name=?", (name,)).fetchone()
+        if prior and prior["state"] != "rejected":
+            if prior["spec"] != spec or prior["product"] != product:
+                return conflict
+            if prior["project"]:
+                return {"id": prior["project"], "reused": True}, 200
+            marker = prior["marker"]
+            sending = False
+        else:
+            if db.execute("SELECT 1 FROM projects WHERE name=?", (name,)).fetchone():
+                return conflict
+            marker = "SecAudit " + secrets.token_hex(16)
+            db.execute("""INSERT INTO project_requests(name,product,marker,spec,state)
+                       VALUES(?,?,?,?,'sending') ON CONFLICT(name) DO UPDATE SET
+                       marker=excluded.marker,product=excluded.product,spec=excluded.spec,state='sending'""",
+                       (name, product, marker, spec))
+            sending = True
+
+    try:
+        if sending:
+            try:
+                engagement = dojo.create_engagement(product, marker)
+            except (Rejected, NotConnected) as error:
+                with db:
+                    db.execute("UPDATE project_requests SET state='rejected' WHERE marker=?", (marker,))
+                if isinstance(error, NotConnected):
+                    return {"error": "Cannot reach DefectDojo. No project was added. Try again."}, 503
+                return {"error": "DefectDojo declined the new engagement. Check project permissions "
+                        "and try again. No project was added."}, 503
+            except DojoError:
+                engagement = dojo.find_engagement(product, marker)
+        else:
+            engagement = dojo.find_engagement(product, marker)
+    except DojoError:
+        return uncertain
+    if not engagement:
+        return uncertain
+
+    with db:
+        db.execute("BEGIN IMMEDIATE")
+        current = db.execute("SELECT project FROM project_requests WHERE marker=?", (marker,)).fetchone()
+        if not current:
+            return uncertain
+        if current["project"]:
+            return {"id": current["project"], "reused": True}, 200
+        pid = db.execute("INSERT INTO projects(name,engagement,policy) VALUES(?,?,?)",
+                         (name, engagement, json.dumps(policy))).lastrowid
+        if test:
+            db.execute("INSERT INTO test_projects VALUES(?)", (pid,))
+        db.execute("UPDATE project_requests SET state='created',project=? WHERE marker=?", (pid, marker))
+    return {"id": pid}, 201
 
 
 def lookup(pid):

@@ -14,6 +14,25 @@ from werkzeug.serving import make_server
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 from app import create_app
+from dojo import DojoError, Rejected
+
+
+class FixtureDojo:
+    def __init__(self):
+        self.attempts = 0
+        self.created = []
+
+    def project_product(self):
+        self.attempts += 1
+        if self.attempts == 1:
+            raise DojoError
+        return 1
+
+    def create_engagement(self, product, marker):
+        if self.attempts == 2:
+            raise Rejected
+        self.created.append(marker)
+        return len(self.created)
 
 
 def exercise(page, output, password, db):
@@ -39,13 +58,19 @@ def exercise(page, output, password, db):
     expect(page.get_by_text("Create your first project")).to_be_visible()
     button("+ New project")
     page.fill("#name", "Juniper Library")
-    page.fill("#engagement", "14")
+    expect(page.locator("#engagement")).to_have_count(0)
     page.check("#test")
     snap("02-new-project")
     button("Next")
     page.fill("#allow", "*.example.test\n192.0.2.10\n198.51.100.0/28")
     page.fill("#exclude", "private.example.test")
     snap("03-define-scope")
+    button("Create project")
+    expect(page.locator("dialog [role=alert]")).to_contain_text("Cannot reach DefectDojo")
+    snap("08-offline")
+    button("Create project")
+    expect(page.locator("dialog [role=alert]")).to_contain_text("declined")
+    assert page.request.get("http://127.0.0.1:8090/projects").json()["projects"] == []
     button("Create project")
     expect(page.locator("#switch option")).to_have_text("Juniper Library · Test")
     expect(page.locator("#allowList")).to_contain_text("192.0.2.10")
@@ -90,7 +115,6 @@ def exercise(page, output, password, db):
     assert theme("Light") == light
     button("+ New project")
     page.fill("#name", "Reading Room")
-    page.fill("#engagement", "15")
     button("Next")
     expect(page.locator("#allow")).to_have_value("")
     page.fill("#allow", "reading.example.test")
@@ -111,8 +135,9 @@ if __name__ == "__main__":
     password = secrets.token_urlsafe(24)
     with TemporaryDirectory() as folder, sync_playwright() as pw:
         db = Path(folder) / "fixture.db"
+        dojo = FixtureDojo()
         app = create_app(db, secrets.token_bytes(32), generate_password_hash(password),
-                         None, secrets.token_bytes(32))
+                         dojo, secrets.token_bytes(32))
         server = make_server("127.0.0.1", 8090, app)
         thread = threading.Thread(target=server.serve_forever, daemon=True)
         thread.start()
@@ -123,6 +148,7 @@ if __name__ == "__main__":
             errors = []
             page.on("pageerror", lambda e: errors.append(str(e)))
             exercise(page, output, password, db)
+            assert len(set(dojo.created)) == len(dojo.created) == 2
             assert not errors, errors
             browser.close()
             print("PASS login, project, scope edit, themes, mobile, validation, logout")
