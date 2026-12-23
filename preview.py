@@ -82,7 +82,24 @@ def combine(kind, rows, original=None):
     return json.dumps(rows).encode()
 
 
-def review(kind, raw, scope, key, root=None, known=()):
+def identity(kind, item):
+    if kind == "semgrep":
+        return [item["check_id"], item["path"], item["start"]["line"]]
+    if kind == "trivy":
+        if item["Vulnerabilities"]:
+            v = item["Vulnerabilities"][0]
+            return [item["Target"], v["PkgName"], v["InstalledVersion"], v["VulnerabilityID"]]
+        return [item["Target"], item["Misconfigurations"][0]["ID"]]
+    if kind.startswith("nuclei-"):
+        return [item["template-id"], item["matched-at"]]
+    if kind == "zap-xml":
+        alert = item.find("alerts/alertitem")
+        return [item.get("name"), alert.findtext("pluginid"),
+                sorted(uri.text for uri in alert.findall("instances/instance/uri"))]
+    return None
+
+
+def review(kind, raw, scope, key, root=None, known=(), latest=None):
     excluded, rejected = [], []
     if kind == "nmap":
         payload, info = prepare(kind, raw, scope, key)
@@ -125,17 +142,31 @@ def review(kind, raw, scope, key, root=None, known=()):
         for row in rows:
             for name in ("File", "RuleID"):
                 row[name] = masker.mask_known(row[name])
+    latest = latest or {}
     seen = set(known)
+    revisions, changed = [], 0
+    batch = {}
     new, tags = [], []
-    for item in rows:
+    for index, item in enumerate(rows):
         encoded = (ET.tostring(item) if isinstance(item, ET.Element)
                    else json.dumps(item, sort_keys=True).encode())
-        tag = fingerprint(key, "record:" + kind, encoded)
+        version = fingerprint(key, "record:" + kind, encoded)
+        stable = identity(kind, item)
+        tag = (fingerprint(key, "identity:" + kind, json.dumps(stable).encode())
+               if stable is not None else version)
+        if tag in batch and batch[tag] != version:
+            raise ValueError("Conflicting versions in the same report")
+        if tag not in batch:
+            if tag in latest and latest[tag] != version:
+                changed += 1
+            revisions.append({"identity": tag, "version": version, "index": index})
+        batch[tag] = version
         if tag not in seen:
             new.append(item)
             seen.add(tag)
             tags.append(tag)
-    info.update(unchanged=len(rows)-len(new), new=len(new), record_tags=tags)
+    info.update(unchanged=len(rows)-len(new)-changed, changed=changed, new=len(new),
+                record_tags=tags, observations=revisions)
     if kind != "nmap":
         info.update(schema=2, details=snapshot(kind, combine(kind, rows)) if rows else [])
     return combine(kind, new, payload), info

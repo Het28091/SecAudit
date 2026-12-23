@@ -34,8 +34,26 @@ class Dojo:
         except (requests.RequestException, ValueError, RecursionError) as exc:
             raise DojoError from exc
 
-    def send(self, engagement, payload, *, scan_type="Nmap Scan", extension="xml"):
+    def pages(self, path, query):
+        seen, total = set(), None
+        while total is None or len(seen) < total:
+            page = self.request("GET", path, params={**query, "limit": 100, "offset": len(seen)})
+            rows, count = page.get("results"), page.get("count")
+            if (type(count) is not int or count < 0 or not isinstance(rows, list)
+                    or total not in (None, count) or len(rows) + len(seen) > count
+                    or (not rows and count > len(seen))):
+                raise DojoError
+            total = count
+            for row in rows:
+                if not isinstance(row, dict) or type(row.get("id")) is not int or row["id"] in seen:
+                    raise DojoError
+                seen.add(row["id"])
+                yield row
+
+    def send(self, engagement, payload, *, scan_type="Nmap Scan", extension="xml", attempt=None):
         destination = {"engagement": str(engagement)}
+        if attempt:
+            destination["test_title"] = attempt
         endpoint = "import-scan/"
         result = self.request("POST", endpoint, data={
             "scan_type": scan_type, **destination,

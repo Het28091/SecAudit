@@ -16,6 +16,7 @@ from dojo import Dojo, DojoError
 from policy import Scope
 from reports import TYPES, fingerprint
 from preview import review
+from reconcile import install, revisions, inspect
 
 
 def outbound_policy(addresses):
@@ -35,6 +36,7 @@ def create_app(database, key, password_hash, dojo, fingerprint_key):
     if not isinstance(fingerprint_key, bytes) or len(fingerprint_key) != 32:
         raise ValueError("Expected a 32-byte local fingerprint key")
     app = Flask(__name__)
+    app.config["FINGERPRINT_KEY"] = fingerprint_key
     previews = {}
     lock = threading.Lock()
 
@@ -52,6 +54,9 @@ def create_app(database, key, password_hash, dojo, fingerprint_key):
             id INTEGER PRIMARY KEY, project INTEGER, sha256 TEXT, metadata TEXT,
             created TEXT DEFAULT CURRENT_TIMESTAMP, state TEXT, test INTEGER,
             UNIQUE(project, sha256));
+        CREATE TABLE IF NOT EXISTS decisions(
+            id INTEGER PRIMARY KEY, upload INTEGER, action TEXT, evidence TEXT,
+            created TEXT DEFAULT CURRENT_TIMESTAMP);
         """)
         with db:
             db.execute("UPDATE uploads SET state='Unconfirmed' WHERE state='Pending'")
@@ -168,7 +173,8 @@ def create_app(database, key, password_hash, dojo, fingerprint_key):
         if not row:
             abort(404)
         previous = None
-        known = []
+        known = {}
+        generation = 0
         baseline = source
         if source is not None:
             original = g.db.execute(
@@ -182,19 +188,17 @@ def create_app(database, key, password_hash, dojo, fingerprint_key):
             previous = original["test"]
             original_info = json.loads(original["metadata"])
             baseline = original_info.get("baseline", source)
-            if "record_tags" not in original_info:
-                return {"error": "This baseline predates record tracking. Start a fresh test."}, 409
-            for old in g.db.execute("SELECT id,metadata FROM uploads WHERE project=? AND state='Imported'", (pid,)):
-                metadata = json.loads(old["metadata"])
-                if metadata.get("baseline", old["id"]) == baseline:
-                    known.extend(metadata["record_tags"])
+            if "record_tags" not in original_info or ("observations" not in original_info
+                    and kind in ("zap-xml", "nuclei-json", "nuclei-jsonl")):
+                return {"error": "Older identities. Preserve this test and start a fresh baseline."}, 409
+            generation, known, _ = revisions(g.db, pid, baseline)
         raw = request.get_data(cache=False)
         if kind == "zap-xml" and raw.lstrip().startswith((b"{", b"[")):
             return zap_help, 415
         project_key = hmac.digest(fingerprint_key, f"project:{pid}".encode(), "sha256")
         try:
             payload, info = review(kind, raw, Scope(**json.loads(row["policy"])), project_key,
-                                   request.headers.get("X-SecAudit-Repo-Root"), known)
+                                   request.headers.get("X-SecAudit-Repo-Root"), known, known)
         except (ValueError, OverflowError, RecursionError):
             return {"counts": {"accepted": 0, "excluded": 0, "rejected": 1},
                     "rejected": [{"reason": "Invalid report envelope or import limit exceeded"}]}, 400
@@ -205,8 +209,17 @@ def create_app(database, key, password_hash, dojo, fingerprint_key):
         if request.headers.get("X-SecAudit-Repo-Root"):
             purpose += fingerprint(project_key, "projection", json.dumps(info.get("details", [])).encode())
         digest = "v1:" + fingerprint(project_key, purpose + kind, raw)
+        if info.get("changed"):
+            digest += ":revision:" + str(generation)
         del raw
-        summary = {k: v for k, v in info.items() if k != "record_tags"}
+        retry = g.db.execute("SELECT id,sha256,metadata FROM uploads WHERE project=? AND state='RetryReady'",
+                             (pid,)).fetchone()
+        if retry:
+            original = json.loads(retry["metadata"])
+            if retry["sha256"] != digest or original.get("reimport_of") != source:
+                return {"error": "Retry requires the original file, format and source."}, 409
+            info["retry_of"] = retry["id"]
+        summary = {k: v for k, v in info.items() if k not in ("record_tags", "observations")}
         summary["counts"] = {"accepted": info["accepted"], "excluded": len(info["excluded"]),
                              "rejected": len(info["rejected"])}
         summary["accepted_reason"] = "Valid records assigned to this project and within its applicable scope"
@@ -219,7 +232,7 @@ def create_app(database, key, password_hash, dojo, fingerprint_key):
             if len(previews) >= 8:
                 return {"error": "Cancel an outstanding preview or wait for expiry."}, 429
             previews[token] = (session["nonce"], time.monotonic()+300, pid, kind,
-                               row["engagement"], payload, info, digest, previous, len(known), timer)
+                               row["engagement"], payload, info, digest, previous, generation, timer)
         timer.start()
         return {"preview": token, "expires_in": 300, "project": pid,
                 "engagement": row["engagement"], **summary}
@@ -250,12 +263,22 @@ def create_app(database, key, password_hash, dojo, fingerprint_key):
         if g.db.execute("SELECT 1 FROM uploads WHERE project=? AND state IN ('Pending','Unconfirmed')",
                         (pid,)).fetchone():
             return {"error": "Reconcile the outstanding import before proceeding."}, 409
+        ready = g.db.execute("SELECT id,sha256 FROM uploads WHERE project=? AND state='RetryReady'",
+                             (pid,)).fetchone()
+        if (ready and (ready["id"] != info.get("retry_of") or ready["sha256"] != digest)) or (
+                not ready and info.get("retry_of")):
+            abort(409)
+        if ready:
+            evidence = inspect(dojo, g.db, ready["id"], "RetryReady")
+            approved = json.loads(g.db.execute(
+                "SELECT evidence FROM decisions WHERE upload=? ORDER BY id DESC LIMIT 1",
+                (ready["id"],)).fetchone()[0])
+            if "retry" not in evidence["actions"] or evidence["tests"] != approved["tests"]:
+                with g.db:
+                    g.db.execute("UPDATE uploads SET state='Unconfirmed' WHERE id=?", (ready["id"],))
+                return {"error": "Remote evidence changed. Inspect again."}, 409
         if previous is not None:
-            current = 0
-            for old in g.db.execute("SELECT id,metadata FROM uploads WHERE project=? AND state='Imported'", (pid,)):
-                metadata = json.loads(old["metadata"])
-                if metadata.get("baseline", old["id"]) == info["baseline"]:
-                    current += len(metadata["record_tags"])
+            current, _, _ = revisions(g.db, pid, info["baseline"])
             if current != known_count:
                 return {"error": "Baseline changed. Preview again."}, 409
         xml_format = kind in ("nmap", "zap-xml")
@@ -269,7 +292,11 @@ def create_app(database, key, password_hash, dojo, fingerprint_key):
         state = "Pending"
         if payload is None:
             state = "Inventory"
+        info["attempt"] = "SecAudit-" + secrets.token_hex(16)
         with g.db:
+            if ready:
+                g.db.execute("UPDATE uploads SET state='Retried',sha256=sha256||':attempt:'||id WHERE id=?",
+                             (ready["id"],))
             uid = g.db.execute(
                 "INSERT INTO uploads(project,sha256,metadata,state) VALUES(?,?,?,?)",
                 (pid, digest, json.dumps(info), state)).lastrowid
@@ -280,7 +307,7 @@ def create_app(database, key, password_hash, dojo, fingerprint_key):
             if previous is not None and not info["new"]:
                 test = previous
             else:
-                test = dojo.send(engagement, payload, scan_type=TYPES[kind],
+                test = dojo.send(engagement, payload, scan_type=TYPES[kind], attempt=info["attempt"],
                                  extension="xml" if xml_format else "json")
             result = dojo.read(test, engagement)
         except DojoError:
@@ -317,6 +344,7 @@ def create_app(database, key, password_hash, dojo, fingerprint_key):
         return {"upload": uid, "created": row["created"], "tool": info["tool"],
                 "coverage": "Unknown", "details": info["details"]}
 
+    install(app, dojo)
     return app
 
 

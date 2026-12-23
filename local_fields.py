@@ -114,16 +114,17 @@ def snapshot(kind, payload):
     """Project only cleaned fields from an already minimized payload."""
     if kind == "zap-xml":
         return [{"name": alert.findtext("alert"), "solution": alert.findtext("solution"),
+                 "severity": {"0":"Info","1":"Low","2":"Medium","3":"High"}[alert.findtext("riskcode")],
                  "paths": [unquote(urlsplit(uri.text).path) for uri in alert.findall("instances/instance/uri")]}
                 for alert in fromstring(payload).findall("site/alerts/alertitem")]
     if kind.startswith("nuclei-"):
         rows = (json.loads(payload) if kind == "nuclei-json"
                 else [json.loads(row) for row in payload.splitlines()])
         return [{"name": x["info"]["name"], "path": unquote(urlsplit(x["matched-at"]).path),
-                 "solution": x["info"]["remediation"]} for x in rows]
+                 "severity": x["info"]["severity"], "solution": x["info"]["remediation"]} for x in rows]
     if kind == "semgrep":
         return [{"rule": x["check_id"], "path": x["path"], "line": x["start"]["line"],
-                 "message": x["extra"]["message"], "fix": x["extra"]["fix"]}
+                 "severity": x["extra"]["severity"], "message": x["extra"]["message"], "fix": x["extra"]["fix"]}
                 for x in json.loads(payload)["results"]]
     if kind == "gitleaks":
         return [{"rule": x["RuleID"], "path": x["File"], "line": x["StartLine"],
