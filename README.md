@@ -98,7 +98,7 @@ Start a **fresh baseline in a new project and engagement** for Phase C record tr
 
 Send an aligned repository root with the optional X-SecAudit-Repo-Root header for absolute source or package paths. SecAudit strips the matching prefix before storage. The root is not stored. Without a match, SecAudit uses a recognized directory such as src or config, falling back to the basename. Use relative input or the same explicit root every time to avoid ambiguous paths. Windows separators are normalized. Parent traversal is rejected.
 
-The authenticated GET /uploads/{id}/report returns a JSON snapshot of the sanitized local details for that upload, including when Dojo is offline. Records follow the input order. This is an upload snapshot, not a live status list. DefectDojo remains authoritative for finding status. GET /uploads/{id} includes both the snapshot and the current Dojo summary. Use the explicit reimport endpoint with the original upload ID and same format for updates. Identical completed submissions can reuse the original result. A fresh upload of changed content creates a separate test.
+The authenticated GET /uploads/{id}/snapshot returns a JSON snapshot of the sanitized local details for that upload, including when Dojo is offline. Records follow the input order. This is an upload snapshot, not a live status list. DefectDojo remains authoritative for finding status. GET /uploads/{id} includes both the snapshot and the current Dojo summary. Use the explicit reimport endpoint with the original upload ID and same format for updates. Identical completed submissions can reuse the original result. A fresh upload of changed content creates a separate test.
 
 | Format | Retained locally and forwarded to Dojo | Redacted or omitted |
 |---|---|---|
@@ -139,6 +139,16 @@ Run `python recover.py 42` with the local upload ID from HTTP 502 or authenticat
 
 ### Revisions
 
-Authenticated GET /uploads/40/history returns each identity's latest values and ordered history with local upload IDs and timestamps. GET /uploads/40/report remains the individual snapshot. Use the baseline ID for 40. Changes to severity, solution or fixed version are recorded locally on successful confirmation. DefectDojo retains the original values and remains authoritative for active or closed status. No automatic close or reopen occurs, including when a finding disappears and later returns.
+Authenticated GET /uploads/40/history returns each identity's latest values and ordered history with local upload IDs and timestamps. GET /uploads/40/snapshot remains the individual snapshot. Use the baseline ID for 40. Changes to severity, solution or fixed version are recorded locally on successful confirmation. DefectDojo retains the original values and remains authoritative for active or closed status. No automatic close or reopen occurs, including when a finding disappears and later returns.
 
 Semgrep uses rule, relative path and line. Trivy package records use target, package, installed version and vulnerability ID. Configuration records use target and rule. Nuclei uses template and sanitized location. ZAP uses site, plugin and sorted locations. Changing these keys creates a new identity. Conflicting versions in one report require review. Preserve older ZAP and Nuclei snapshots without stable identities and use a fresh baseline. Older Phase C Semgrep and Trivy records can use their retained fields, with the first new observation recorded as a revision.
+
+### Current findings and backups
+
+For a tracked finding baseline, use the authenticated GET routes below. These views use the latest confirmed local observation per identity, even when DefectDojo still shows the initial severity and mitigation. A missing record never implies closure.
+
+* `/uploads/{id}/findings` lists the current sanitized values and their source upload IDs.
+* `/uploads/{id}/priority` orders the same values by severity. Critical ranks 0, High or ERROR 1, Medium or WARNING 2, Low 3, Info 4 and unknown 5. These are sorting ranks only.
+* `/uploads/{id}/report` exports the latest JSON details across the baseline. Clients requiring a single historical upload must switch to `/uploads/{id}/snapshot`. The original test readback at `/uploads/{id}` remains remote evidence.
+
+**Include the local revision history in every backup.** Preserve a consistent copy of the settings volume containing /data/settings.db (including uploads, decisions and local key checks) alongside the matching DefectDojo database, media and configuration. Stop writers for a coordinated backup or use SQLite's online backup API with appropriate consistency controls. Protect the original fingerprint key separately in secure backup storage. Restoring only DefectDojo loses local severity and fix changes. Validate a restore in isolation by comparing history, latest reports and recovery states before allowing imports.

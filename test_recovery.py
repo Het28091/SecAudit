@@ -137,3 +137,48 @@ class Recovery(unittest.TestCase):
             self.assertEqual(len(report[0]["history"]),3)
             self.assertIn(old,report[0]["latest"]["values"][field])
             self.assertFalse(any(data for _,data,_ in self.server.calls[before:]))
+
+    def test_large_preview_response_has_bounded_writes(self):
+        self.setup_project()
+        rows = [{"check_id": f"sample.bulk.{i}", "path": "src/example.py",
+                 "start": {"line": i+1}, "extra": {"severity": "WARNING",
+                 "message": "Check setting", "fix": "Use approved value"}} for i in range(3000)]
+        before = len(self.server.calls)
+        response = self.client.post("/projects/1/uploads", base_url=test_app.BASE,
+                                    headers={**test_app.HEADERS, "X-SecAudit-Format": "semgrep"},
+                                    json={"results": rows}, buffered=False)
+        chunks = list(response.response)
+        self.assertGreater(len(chunks), 1)
+        self.assertLessEqual(max(map(len, chunks)), 65536)
+        self.assertEqual(json.loads(b"".join(chunks))["new"], 3000)
+        self.assertEqual(len(self.server.calls), before)
+
+    def test_latest_views_and_priority_ignore_original_remote_values(self):
+        self.setup_project()
+        replies = self.server.replies.copy()
+        def report(level, fix):
+            return json.dumps({"results": [
+                {"check_id": "example.review", "path": "src/example.py", "start": {"line": line},
+                 "extra": {"severity": severity, "message": "Review", "fix": solution}}
+                for line, severity, solution in [(1, "WARNING", "Review first"), (2, level, fix)]
+            ]}).encode()
+
+        self.server.replies[-1][1]["count"] = 2
+        self.server.replies[-1][1]["results"].append({"test": 7, "id": 4, "severity": "Low"})
+        self.assertEqual(self.submit("semgrep", report("INFO", "Original fix")).status_code, 201)
+        for expected, fix, line in [("ERROR", "Revised fix", 2), ("INFO", "Original fix", 1)]:
+            self.server.replies = replies[1:].copy()
+            response = self.submit("semgrep", report(expected, fix), 1)
+            self.assertEqual(response.json["changed"], 1)
+            self.assertEqual(response.json["new"], 0)
+            self.assertEqual(response.json["findings"][1]["severity"], "Low")
+            calls = len(self.server.calls)
+            ordered = self.get("/uploads/1/priority").json["findings"]
+            self.assertEqual(ordered[0]["values"]["line"], line)
+            listing = self.get("/uploads/1/findings").json["findings"]
+            exported = self.get("/uploads/1/report").json["details"]
+            self.assertEqual(exported, [entry["values"] for entry in listing])
+            self.assertEqual(exported[1], next(item["values"] for item in ordered if item["values"]["line"]==2))
+            self.assertEqual((exported[1]["severity"], exported[1]["fix"]), (expected, fix))
+            self.assertEqual(self.get("/uploads/1/snapshot").json["details"][1]["fix"], "Original fix")
+            self.assertEqual(len(self.server.calls), calls)

@@ -91,6 +91,11 @@ def create_app(database, key, password_hash, dojo, fingerprint_key):
 
     @app.after_request
     def secure(response):
+        # Bound each write so Waitress can apply backpressure before spilling
+        # large exports to the read-only filesystem.
+        if response.content_length and response.content_length > 65536:
+            data = response.get_data()
+            response.response = (data[i:i+65536] for i in range(0, len(data), 65536))
         response.headers.update({"Cache-Control": "no-store", "X-Content-Type-Options": "nosniff",
                                  "Content-Security-Policy": "default-src 'none'; frame-ancestors 'none'"})
         return response
@@ -332,7 +337,7 @@ def create_app(database, key, password_hash, dojo, fingerprint_key):
                 "details": json.loads(row["metadata"]).get("details", []),
                 **dojo.read(row["test"], row["engagement"])}
 
-    @app.get("/uploads/<int:uid>/report")
+    @app.get("/uploads/<int:uid>/snapshot")
     def local_report(uid):
         row = g.db.execute("SELECT metadata,created FROM uploads WHERE id=? AND state='Imported'",
                            (uid,)).fetchone()
@@ -362,6 +367,7 @@ if __name__ == "__main__":
     server = create_server(create_app("/data/settings.db", secret("session"), secret("password"),
                      Dojo(secret("token")), bytes.fromhex(secret("fingerprint"))),
           host="0.0.0.0", port=8090,
-          max_request_body_size=2_000_001, inbuf_overflow=2_100_000)
+          max_request_body_size=2_000_001, inbuf_overflow=2_100_000,
+          outbuf_high_watermark=524288, outbuf_overflow=1048576)
     sys.addaudithook(outbound_policy(allowed))
     server.run()

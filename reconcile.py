@@ -133,14 +133,43 @@ def install(app, dojo):
                          (uid, action, json.dumps(evidence)))
         return {"id": uid, "state": state, "remote_changes": False}
 
-    @app.get("/uploads/<int:uid>/history")
-    def finding_history(uid):
-        row = g.db.execute("SELECT project,metadata FROM uploads WHERE id=? AND state='Imported'", (uid,)).fetchone()
+    def current(uid):
+        row = g.db.execute("SELECT project,metadata,created FROM uploads WHERE id=? AND state='Imported'", (uid,)).fetchone()
         if not row:
             abort(404)
         info = json.loads(row["metadata"])
         if not info.get("observations") and not (info.get("details") and info["tool"] in ("semgrep", "trivy")):
-            return {"error": "Legacy snapshot lacks stable identities."}, 409
-        _, _, items = revisions(g.db, row["project"], info.get("baseline", uid))
+            abort(409)
+        baseline = info.get("baseline", uid)
+        generation, _, items = revisions(g.db, row["project"], baseline)
+        return row, info, baseline, generation, items
+
+    @app.get("/uploads/<int:uid>/history")
+    def finding_history(uid):
+        *_, items = current(uid)
         return {"findings": [{"identity": key, "latest": values[-1], "history": values}
                              for key, values in items.items()], "status_source": "DefectDojo"}
+
+    @app.get("/uploads/<int:uid>/findings")
+    @app.get("/uploads/<int:uid>/priority")
+    @app.get("/uploads/<int:uid>/report")
+    def latest_view(uid):
+        row, info, baseline, generation, items = current(uid)
+        if info.get("schema") != 2:
+            return {"error": "No local details for this upload"}, 409
+        ranks = {"critical": 0, "error": 1, "high": 1, "warning": 2,
+                 "medium": 2, "low": 3, "info": 4}
+        findings = []
+        for key, versions in items.items():
+            last = versions[-1]
+            values = last["values"]
+            level = values.get("severity", values.get("Severity", "unknown"))
+            findings.append(dict(identity=key, upload=last["upload"], values=values,
+                                 priority=ranks.get(level.lower(), 5)))
+        if request.path.endswith("/priority"):
+            findings.sort(key=lambda finding: finding["priority"])
+        result = dict(upload=uid, baseline=baseline, through_upload=generation,
+                      tool=info["tool"], coverage="Unknown", status_source="DefectDojo")
+        if request.path.endswith("/report"):
+            return dict(result, created=row["created"], details=[x["values"] for x in findings])
+        return dict(result, findings=findings)
