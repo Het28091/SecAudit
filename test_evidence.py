@@ -69,6 +69,55 @@ class Evidence(unittest.TestCase):
         self.assertEqual(result.json["coverage"], "Unknown")
         self.assertFalse(self.server.calls)
 
+    def test_scan_clock_not_upload_clock(self):
+        self.setup_project()
+        old = self.upload(report(age=31*86400))
+        self.assertEqual(old.status_code, 201)
+        self.assertEqual(old.json["coverage"], "Unknown")
+        self.assertEqual(self.get("/uploads/1/report").json["details"][0]["reason"], "Out of date")
+        _, info = review("nmap", report(), Scope(["192.0.2.1"], []), bytes(32))
+        end = info["run"]["ended"]
+        for seconds, expected in [(30*86400, "Tested"), (30*86400+1, "Unknown")]:
+            self.assertEqual(entries(info, "Imported", end+seconds)[0]["status"], expected)
+        info["run"]["ended"] = None
+        info["rejected"] = [{"record": 2}]
+        self.assertEqual(entries(info, "Imported")[0]["status"], "Unknown")
+
+    def test_inventory_export_has_no_remote_dependency(self):
+        self.setup_project()
+        response = self.confirmed_post("/projects/1/uploads", data=b"example.example.test",
+            base_url=test_app.BASE, content_type="text/plain",
+            headers={**test_app.HEADERS, "X-SecAudit-Format": "subfinder-txt"})
+        self.assertEqual(response.status_code, 201)
+        export = self.get("/uploads/1/report").json
+        self.assertEqual(export["details"][0]["asset"], "example.example.test")
+        self.assertEqual(export["coverage"], "Unknown")
+        self.assertFalse(self.server.calls)
+
+    def test_service_labels_are_local_only(self):
+        self.setup_project()
+        raw = report().replace(b'</port>', b'<service name="https" product="PRIVATE"/></port>', 1)
+        self.assertEqual(self.upload(raw).status_code, 201)
+        result = self.get("/uploads/1/report")
+        self.assertEqual(result.json["details"][0]["reported_services"], {"443/tcp": "https"})
+        self.assertNotIn(b"PRIVATE", result.data + self.db.read_bytes())
+        self.assertNotIn(b"<service", self.server.calls[0][1])
+
+    def test_metadata_is_minimized(self):
+        for kind,raw,_ in cases():
+            if kind not in ("trivy","semgrep"):
+                continue
+            envelope = json.loads(raw)
+            envelope.update(version="1.2.3", Trivy={"Version": "2.3.4"},
+                            CreatedAt="2026-01-01T01:00:00+01:00")
+            _, info = review(kind,json.dumps(envelope).encode(), Scope(["example.test"], []),bytes(32))
+            self.assertEqual(info["version"], "2.3.4" if kind=="trivy" else "1.2.3")
+            self.assertEqual(info["scan_time"], "2026-01-01T00:00:00+00:00" if kind=="trivy" else None)
+            envelope.update(version="FAKE_PRIVATE", Trivy={"Version": "FAKE_PRIVATE"}, CreatedAt="invalid")
+            _, info = review(kind,json.dumps(envelope).encode(), Scope(["example.test"], []),bytes(32))
+            self.assertIsNone(info["version"])
+            self.assertIsNone(info["scan_time"])
+
     def test_expiry_and_legacy_records_are_conservative(self):
         from unittest.mock import patch
         import sqlite3

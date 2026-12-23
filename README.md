@@ -167,12 +167,34 @@ Exact allowed hosts and addresses plus observed assets receive seven rows each. 
 | Subfinder text or JSONL | Reported names only | Unknown. No provider completion or exhaustive enumeration evidence. Inventory cannot be manually upgraded. |
 | Nuclei JSON or JSONL | Keyed template identifier and sanitized matched location | Unknown. A match omits other attempts and completion. A manual claim covers only the listed pairs. |
 | ZAP traditional XML | Alert plugin IDs and sanitized instance locations | Unknown. Alerts cannot prove crawl or analysis completion. |
-| Semgrep JSON | Relative file, rule and line | Unknown for ordinary results. Analysis errors with retained records give Partial. No errors alone cannot establish file or rule completeness. |
+| Semgrep JSON | Relative file, rule and line | Unknown for ordinary results. Analysis errors are counted as rejected. Missing completion time leaves coverage Unknown. No errors alone cannot establish file or rule completeness. |
 | Gitleaks JSON | Relative file, rule and line | Unknown. Findings omit completion and revision range. |
 | Trivy JSON | Relative target and retained advisory or configuration identifiers | Unknown. Results cannot establish completion of all analyzers. |
 
-A report's completion marker is a claim by its producer. It is not independently authenticated. Tested applies only to the listed observations and never means secure. Partial signals incomplete host accounting or skipped records. Failed requires explicit run failure. Missing proof, future or invalid times, evidence over 30 days old, and incomplete imports remain Unknown. A stale success ages out at read time. Not tested means no attributed evidence in this project. A failed import does not prove the tool failed. Previews and empty reports never grant coverage. With no accepted records the app returns a validation response and keeps earlier history intact. Hosts without any supported open port are still outside the importer and receive no positive coverage.
+A report's completion marker is a claim by its producer. It is not independently authenticated. Tested applies only to the listed observations and never means secure. Partial signals incomplete host accounting or skipped records on a dated run. Failed requires explicit run failure. Missing proof, future or invalid times, evidence over 30 days old, and incomplete imports remain Unknown. A stale success ages out at read time. Not tested means no attributed evidence in this project. A failed import does not prove the tool failed. Previews and empty reports never grant coverage. With no accepted records the app returns a validation response and keeps earlier history intact. Hosts without any supported open port are still outside the importer and receive no positive coverage.
 
 For an imported findings-only report with external evidence of completion, the owner may POST to /uploads/{id}/coverage/confirm using the usual authenticated headers and JSON fields confirm (true), asset, scope (the exact returned list) and finished (UTC Unix seconds). One attestation per asset and upload is allowed. Partial, failed, unconfirmed, inventory and Nmap reports cannot be upgraded. The project row explicitly labels Owner manual confirmation, retains the underlying report status and expires after 30 days. No action writes to DefectDojo.
 
 The earlier HTTP 404 was a DefectDojo endpoint-detail lookup by numeric reference. The pinned API filters endpoint objects by visibility and has a location compatibility route that only exposes URL-backed references when enabled. A finding reference alone cannot establish that the corresponding detail object is retrievable. The 404 did not identify the exact cause. It says nothing about whether a host responded. Evidence comes from sanitized local reports without endpoint requests, DNS or host contact.
+
+## Phase E · existing report import help
+
+Use an existing synthetic file and a dedicated test project. Replace 14 with your project ID. Each example previews an existing file, requires owner sign-in and waits for explicit IMPORT confirmation. Press Enter at the confirmation prompt to cancel. Do not use a new upload for an update to an existing baseline.
+
+~~~powershell
+python acceptance.py inventory.txt --project 14 --format subfinder-txt
+python acceptance.py ports.xml --project 14 --format nmap
+python acceptance.py matches.json --project 14 --format nuclei-json
+python acceptance.py alerts.xml --project 14 --format zap-xml
+python acceptance.py source.json --project 14 --format semgrep
+python acceptance.py secrets.json --project 14 --format gitleaks
+python acceptance.py packages.json --project 14 --format trivy
+~~~
+
+GET /uploads/{id}/report returns JSON. For Nmap it exports the retained host observations and listed port scope. Only allowlisted service labels from the report are retained locally, with no inference from port numbers. Subfinder exports local inventory. Neither export reconstructs missing historical scope. The five findings formats export the current local revisions plus the requested upload's report evidence. Manual confirmations appear separately in the project coverage matrix.
+
+GET /uploads stores the upload timestamp in UTC, a project-keyed report fingerprint, and minimized metadata including tool, recognized version and scan time when available. No plain file hash is retained. Version fields accept short numeric dotted values in Nmap XML, ZAP XML, Semgrep and Trivy envelopes. Trivy CreatedAt with a time zone records report creation only. A finding or commit timestamp cannot certify a scan ending.
+
+Coverage freshness uses elapsed UTC seconds since reported scan completion, never the time of upload. The cutoff includes exactly 30 days. Missing or invalid completion time gives Unknown even on a new upload. For an owner attestation the owner supplies the actual finish time and the manual source remains visible. Review exclusions and analysis errors separately even when coverage is Unknown.
+
+See the [Stage 2 scorecard](STAGE2.md) and [verification log](VERIFICATION.md).

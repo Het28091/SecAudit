@@ -5,6 +5,7 @@ from flask import g, request, session, abort
 
 from dojo import DojoError
 from reports import TYPES
+from evidence import entries, summary
 
 
 def revisions(db, pid, baseline):
@@ -154,6 +155,18 @@ def install(app, dojo):
     @app.get("/uploads/<int:uid>/priority")
     @app.get("/uploads/<int:uid>/report")
     def latest_view(uid):
+        if request.path.endswith("/report"):
+            record = g.db.execute("SELECT metadata,state,created FROM uploads WHERE id=?",
+                                  (uid,)).fetchone()
+            if not record or record["state"] not in ("Imported", "Inventory"):
+                abort(404)
+            meta = json.loads(record["metadata"])
+            if record["state"] == "Inventory" or meta["tool"].lower() == "nmap":
+                if not meta.get("evidence"):
+                    return {"error": "No retained scope for this historical upload"}, 409
+                return dict(upload=uid, created=record["created"], tool=meta["tool"],
+                            coverage=summary(meta, record["state"]),
+                            details=entries(meta, record["state"]), export_type="Scoped observations")
         row, info, baseline, generation, items = current(uid)
         if info.get("schema") != 2:
             return {"error": "No local details for this upload"}, 409
@@ -171,5 +184,6 @@ def install(app, dojo):
         result = dict(upload=uid, baseline=baseline, through_upload=generation,
                       tool=info["tool"], coverage="Unknown", status_source="DefectDojo")
         if request.path.endswith("/report"):
-            return dict(result, created=row["created"], details=[x["values"] for x in findings])
+            return dict(result, created=row["created"], details=[x["values"] for x in findings],
+                        export_type="Current findings", upload_scope=entries(info, "Imported"))
         return dict(result, findings=findings)

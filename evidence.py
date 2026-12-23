@@ -44,21 +44,21 @@ def classify(info, state, now):
     if state not in ("Imported", "Inventory"):
         return "Unknown", "Import not confirmed"
     run = info.get("run", {})
+    end = run.get("ended")
+    if run and (end is None or run.get("start") is None or not run["start"] <= end <= now):
+        return "Unknown", "Invalid or missing completion time"
+    if end is not None and now - end > WINDOW:
+        return "Unknown", "Out of date"
     if run.get("outcome") == "error":
         return "Failed", "Report declares run failure"
+    if not run:
+        return "Unknown", "No completion evidence"
     if info.get("rejected"):
         return "Partial", "Some records rejected"
-    if info.get("excluded") and not run:
-        return "Partial", "Some records excluded"
     if run.get("outcome") != "success":
         return "Unknown", "No completion evidence"
     if info.get("excluded"):
         return "Partial", "Some records excluded"
-    end = run.get("ended")
-    if end is None or not run["start"] <= end <= now:
-        return "Unknown", "Invalid or missing completion time"
-    if now - end > WINDOW:
-        return "Unknown", "Out of date"
     if not run["hosts_complete"]:
         return "Partial", "Incomplete host accounting"
     return "Tested", "Successful run, listed observations only"
@@ -151,7 +151,7 @@ def install(app):
         for entry in entries(info, row["state"], now):
             if (entry["asset"] == body.get("asset") and entry["scope"] and
                     entry["scope"] == body.get("scope") and entry["reason"] == "No completion evidence"
-                    and not info.get("run") and not info.get("excluded")):
+                    and not info.get("run") and not info.get("excluded") and not info.get("rejected")):
                 with g.db:
                     g.db.execute("INSERT INTO attestations(project,upload,asset,tool,finished) VALUES(?,?,?,?,?)",
                                  (row["project"], uid, entry["asset"], entry["tool"], body["finished"]))

@@ -1,5 +1,7 @@
 """Record-level validation and sanitized, append-only updates."""
 import json
+import re
+from datetime import datetime, timezone
 from xml.etree import ElementTree as ET
 
 from defusedxml.ElementTree import fromstring
@@ -11,6 +13,32 @@ from evidence import observations
 
 def parse_json(raw):
     return json.loads(raw, object_pairs_hook=unique)
+
+
+def provenance(kind, raw):
+    """Only retain allowlisted envelope fields. Match times are not scan times."""
+    version, scanned = None, None
+    if kind == "zap-xml":
+        version = fromstring(raw, forbid_dtd=True).get("version")
+    elif kind in ("semgrep", "trivy"):
+        envelope = parse_json(raw)
+        if kind == "semgrep":
+            version = envelope.get("version")
+        else:
+            scanner = envelope.get("Trivy")
+            if isinstance(scanner, dict):
+                version = scanner.get("Version")
+            value = envelope.get("CreatedAt")
+            if isinstance(value, str) and len(value) <= 40:
+                try:
+                    stamp = datetime.fromisoformat(value)
+                    if stamp.tzinfo:
+                        scanned = stamp.astimezone(timezone.utc).isoformat()
+                except (ValueError, OverflowError):
+                    pass
+    if not isinstance(version, str) or not re.fullmatch(r"[0-9]{1,3}(?:\.[0-9]{1,3}){1,3}", version):
+        version = None
+    return {"version": version, "scan_time": scanned}
 
 
 def records(kind, raw):
@@ -129,7 +157,7 @@ def review(kind, raw, scope, key, root=None, known=(), latest=None):
             raise ValueError from exc
         if not rows and not excluded and not rejected and not raw.strip():
             raise ValueError
-        info = {"tool": kind}
+        info = {"tool": kind, **provenance(kind, raw)}
         payload = None
     info.update(accepted=len(rows), excluded=excluded, rejected=rejected)
     if kind.startswith("subfinder"):
@@ -173,4 +201,8 @@ def review(kind, raw, scope, key, root=None, known=(), latest=None):
         info.update(schema=2, details=snapshot(kind, combine(kind, rows)) if rows else [])
     info["evidence"] = observations(kind, rows, info)
     info.pop("checked_ports", None)
+    services = info.pop("reported_services", {})
+    for entry in info["evidence"]:
+        if entry["asset"] in services:
+            entry["reported_services"] = services[entry["asset"]]
     return combine(kind, new, payload), info
