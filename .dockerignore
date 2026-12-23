@@ -8,3 +8,6 @@
 !preview.py
 !reconcile.py
 !evidence.py
+!workspace.py
+!static/
+!templates/

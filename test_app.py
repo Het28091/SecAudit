@@ -146,6 +146,41 @@ class ApiTests(unittest.TestCase):
         self.post("/logout")
         self.assertEqual(self.get("/uploads").status_code, 401)
 
+    def test_owner_workspace(self):
+        self.assertIn(b"Sign in to SecAudit", self.get("/").data)
+        self.setup_project()
+        home = self.get("/")
+        self.assertIn(b"Edit scope", home.data)
+        self.assertIn(b"Example", home.data)
+        self.assertIn("frame-ancestors 'none'", home.headers["Content-Security-Policy"])
+        self.assertIn("script-src 'self'", home.headers["Content-Security-Policy"])
+        self.post("/logout")
+        self.assertNotIn(b"Example", self.get("/").data)
+        self.assertEqual(self.post("/projects/1/scope", json={"version":0}).status_code, 401)
+
+    def test_scope_change_invalidates_preview_and_stale_editor(self):
+        self.setup_project()
+        preview = self.client.post("/projects/1/uploads", data=XML, base_url=BASE,
+                                   headers=HEADERS, content_type="application/xml").json["preview"]
+        change = {"version": 0, "allow": ["192.0.2.2"], "exclude": []}
+        self.assertEqual(self.post("/projects/1/scope", json=change).status_code, 200)
+        self.assertEqual(self.post("/projects/1/scope", json=change).status_code, 409)
+        self.assertEqual(self.post("/imports/confirm", json=dict(confirm=True,preview=preview)).status_code, 409)
+        self.assertEqual(self.upload().status_code, 422)
+        self.assertFalse(self.server.calls)
+
+    def test_scope_history_and_blocked_edit(self):
+        self.setup_project()
+        self.upload()
+        before = self.get("/uploads").json["uploads"][0]
+        change = {"version":0, "allow": ["*.example.test","192.0.2.0/25"]}
+        self.assertEqual(self.post("/projects/1/scope", json=change).status_code, 200)
+        self.assertEqual(self.get("/uploads").json["uploads"][0], before)
+        self.server.replies = [(503,{})]
+        self.assertEqual(self.upload(XML.replace(b"443", b"444")).status_code, 502)
+        self.assertEqual(self.post("/projects/1/scope", json=dict(change,version=1)).status_code, 409)
+        self.assertIn(b"Imports to resolve", self.get("/").data)
+
     def test_preview_is_local_one_use_and_bound_to_session(self):
         self.setup_project()
         raw = XML.replace(b"</nmaprun>", b"<host/></nmaprun>")

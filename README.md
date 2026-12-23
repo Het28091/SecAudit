@@ -1,6 +1,6 @@
 # SecAudit · Stage 1 foundation
 
-Single-owner, local management of existing reports. No target traffic, DNS lookups, AI or user interface. See Phase D for evidence-based coverage. An empty result proves nothing about safety.
+Single-owner, local management of existing reports. Local owner workspace with no target traffic, DNS lookups or AI. See Phase D for evidence-based coverage. An empty result proves nothing about safety.
 
 ## Windows 11 trial (live trial completed on 22 December 2026)
 
@@ -198,3 +198,18 @@ GET /uploads stores the upload timestamp in UTC, a project-keyed report fingerpr
 Coverage freshness uses elapsed UTC seconds since reported scan completion, never the time of upload. The cutoff includes exactly 30 days. Missing or invalid completion time gives Unknown even on a new upload. For an owner attestation the owner supplies the actual finish time and the manual source remains visible. Review exclusions and analysis errors separately even when coverage is Unknown.
 
 See the [Stage 2 scorecard](STAGE2.md) and [verification log](VERIFICATION.md).
+
+## Stage 3A · owner workspace
+
+Open http://127.0.0.1:8090/ in the local browser with the updated app image running. Use the SecAudit owner password. Choose New project, enter a name and a dedicated existing DefectDojo engagement number, and define the allowed names, IPs, CIDR ranges and exclusions. Project creation records the number locally without checking remote availability or ownership. The project selector switches between saved projects.
+
+Home shows the top three issues with retained local revision identities. It cannot determine whether a remote finding is currently open. Older reports lacking tracked observations are omitted from that issue count. Coverage comes from local evidence. Later navigation entries are inactive. Test projects are labelled and remain visible in this phase. Theme preferences are saved in the browser when local storage is available.
+
+Edit scope shows additions and removals before saving. Changes preserve earlier uploads, store both policies in scope_changes and invalidate stale previews. New uploads reference their scope version. Pending, unconfirmed and retry-ready imports block edits until resolved. Existing production data was not migrated for this trial.
+
+The separate browser check uses an isolated temporary SQLite database, random owner credentials and port 8090. Run checks/browser_3a.py with a screenshot output directory and optionally a Chromium executable, using a test environment with project dependencies and Playwright. No live DefectDojo or owner data is needed.
+
+### Approved requirements reserved for later work
+
+* 3C must let the owner reopen or reverse every finding decision, requiring a reason and retaining the complete history.
+* 3E must put the coverage summary and unresolved imports on page one of every report, including explicit zero counts.

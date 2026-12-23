@@ -76,55 +76,57 @@ def summary(info, state):
     return classify(info, state, time.time())[0] if info.get("evidence") else "Unknown"
 
 
+def coverage_matrix(pid):
+    project = g.db.execute("SELECT policy FROM projects WHERE id=?", (pid,)).fetchone()
+    if not project:
+        abort(404)
+    scope = Scope(**json.loads(project["policy"]))
+    assets = set()
+    for item in scope.allow:
+        if isinstance(item, str):
+            if item.startswith("*."):
+                continue
+            asset = item
+        elif item.num_addresses == 1:
+            asset = item.network_address
+        else:
+            continue
+        if not scope.reason([asset]):
+            assets.add(str(asset))
+    latest, legacy = {}, []
+    uncertain = set()
+    now = time.time()
+    for row in g.db.execute("SELECT id,state,metadata FROM uploads WHERE project=? ORDER BY id", (pid,)):
+        if row["state"] in ("Discarded", "Retried"):
+            continue
+        info = json.loads(row["metadata"])
+        if "evidence" not in info:
+            tool = info["tool"].lower().split("-")[0]
+            uncertain.add(tool)
+            legacy.append(dict(upload=row["id"], tool=tool, status="Unknown", state=row["state"]))
+            continue
+        for entry in entries(info, row["state"], now):
+            asset, tool = entry["asset"], entry["tool"]
+            assets.add(asset)
+            latest[asset, tool] = dict(entry, upload=row["id"], state=row["state"])
+    for row in g.db.execute("SELECT * FROM attestations WHERE project=? ORDER BY id", (pid,)):
+        key = row["asset"], row["tool"]
+        current = latest.get(key)
+        if (current and current["upload"] == row["upload"] and current["state"] == "Imported"
+                and current["source"] == "Report"):
+            fresh = 0 <= now - row["finished"] <= WINDOW
+            current.update(source="Owner manual confirmation", finished=row["finished"],
+                           report_status=current["status"], status="Tested" if fresh else "Unknown",
+                           reason="Owner attested listed scope" if fresh else "Owner evidence out of date")
+    return {"project": pid, "freshness_days": WINDOW // 86400, "legacy": legacy,
+            "coverage": [latest.get((asset, tool), dict(asset=asset, tool=tool, scope=[],
+                         status="Unknown" if tool in uncertain else "Not tested",
+                         source="None", reason="No attributed evidence"))
+                         for asset in sorted(assets) for tool in TOOLS]}
+
+
 def install(app):
-    @app.get("/projects/<int:pid>/coverage")
-    def coverage(pid):
-        project = g.db.execute("SELECT policy FROM projects WHERE id=?", (pid,)).fetchone()
-        if not project:
-            abort(404)
-        scope = Scope(**json.loads(project["policy"]))
-        assets = set()
-        for item in scope.allow:
-            if isinstance(item, str):
-                if item.startswith("*."):
-                    continue
-                asset = item
-            elif item.num_addresses == 1:
-                asset = item.network_address
-            else:
-                continue
-            if not scope.reason([asset]):
-                assets.add(str(asset))
-        latest, legacy = {}, []
-        uncertain = set()
-        now = time.time()
-        for row in g.db.execute("SELECT id,state,metadata FROM uploads WHERE project=? ORDER BY id", (pid,)):
-            if row["state"] in ("Discarded", "Retried"):
-                continue
-            info = json.loads(row["metadata"])
-            if "evidence" not in info:
-                tool = info["tool"].lower().split("-")[0]
-                uncertain.add(tool)
-                legacy.append(dict(upload=row["id"], tool=tool, status="Unknown", state=row["state"]))
-                continue
-            for entry in entries(info, row["state"], now):
-                asset, tool = entry["asset"], entry["tool"]
-                assets.add(asset)
-                latest[asset, tool] = dict(entry, upload=row["id"], state=row["state"])
-        for row in g.db.execute("SELECT * FROM attestations WHERE project=? ORDER BY id", (pid,)):
-            key = row["asset"], row["tool"]
-            current = latest.get(key)
-            if (current and current["upload"] == row["upload"] and current["state"] == "Imported"
-                    and current["source"] == "Report"):
-                fresh = 0 <= now - row["finished"] <= WINDOW
-                current.update(source="Owner manual confirmation", finished=row["finished"],
-                               report_status=current["status"], status="Tested" if fresh else "Unknown",
-                               reason="Owner attested listed scope" if fresh else "Owner evidence out of date")
-        return {"project": pid, "freshness_days": WINDOW // 86400, "legacy": legacy,
-                "coverage": [latest.get((asset, tool), dict(asset=asset, tool=tool, scope=[],
-                             status="Unknown" if tool in uncertain else "Not tested",
-                             source="None", reason="No attributed evidence"))
-                             for asset in sorted(assets) for tool in TOOLS]}
+    app.get("/projects/<int:pid>/coverage")(coverage_matrix)
 
     @app.get("/uploads/<int:uid>/coverage")
     def detail(uid):

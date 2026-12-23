@@ -1,0 +1,12 @@
+<!doctype html>
+<html lang="en"><head>
+<meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>SecAudit · {% block title %}Workspace{% endblock %}</title>
+<link rel="stylesheet" href="/static/workspace.css">
+<script src="/static/workspace.js" defer></script></head>
+<body>
+{% macro brand() %}<div class="brand"><b>S</b> SecAudit</div>{% endmacro %}
+{% macro theme() %}<label class="theme">Theme <select id="theme"><option>System</option><option>Light</option><option>Dark</option></select></label>{% endmacro %}
+{% block body %}{% endblock %}
+<noscript>Enable JavaScript to use the local workspace.</noscript>
+</body></html>

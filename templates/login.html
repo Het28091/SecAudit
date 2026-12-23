@@ -1,0 +1,18 @@
+{% extends "base.html" %}
+{% block title %}Owner sign in{% endblock %}
+{% block body %}
+<main class="login">
+<header>{{ brand() }}{{ theme() }}</header>
+<form id="login" method="post" class="panel">
+<div class="stamp">S</div><p class="eyebrow">LOCAL WORKSPACE</p>
+<h1>Sign in to SecAudit</h1>
+<p>Use your local owner password to open your projects.</p>
+<label for="password">Password</label>
+<input id="password" type="password" autocomplete="current-password" required autofocus>
+<div role="alert"></div>
+<button>Sign in <span>→</span></button>
+<small>Use the password set during SecAudit setup.</small>
+</form>
+<footer>SecAudit &nbsp; / &nbsp; Owner access only</footer>
+</main>
+{% endblock %}

@@ -1,0 +1,110 @@
+'use strict';
+const el = id => document.getElementById(id);
+const theme = el('theme');
+try { theme.value = localStorage.getItem('theme') || 'System'; } catch {}
+document.documentElement.dataset.theme = theme.value;
+theme.onchange = () => {
+  document.documentElement.dataset.theme = theme.value;
+  try { localStorage.setItem('theme', theme.value); } catch {}
+};
+
+async function send(path, data, form, button) {
+  const alert = form.querySelector('[role=alert]');
+  alert.textContent = '';
+  button.disabled = true;
+  try {
+    const response = await fetch(path, {
+      method: 'POST', headers: {'X-SecAudit':'1','Content-Type':'application/json'},
+      body: JSON.stringify(data), redirect:'error'
+    });
+    if (response.status === 401 && path !== '/login') return location.replace('/');
+    if (!response.ok) {
+      const message = await response.json().catch(() => ({}));
+      alert.textContent = path === '/login' ? 'Incorrect password. Please try again.' :
+        response.status === 409 ? message.error || 'Reload and try again.' :
+        'Check the project details and scope. Use valid domains, addresses or CIDR ranges.';
+      return;
+    }
+    const result = response.status === 204 ? {} : await response.json();
+    location.replace(result.id ? '/?project=' + result.id : '/');
+  } catch {
+    alert.textContent = 'Connection interrupted. Reload and check the saved state before retrying.';
+  } finally { button.disabled = false; }
+}
+
+if (el('login')) {
+  el('login').onsubmit = event => {
+    event.preventDefault();
+    send('/login', {password: el('password').value}, event.target, event.submitter);
+    el('password').value = '';
+  };
+} else {
+  el('logout').onclick = () => send('/logout', {}, document, el('logout'));
+  if (el('switch')) el('switch').onchange = event => location.assign('/?project=' + event.target.value);
+  const dialog = document.querySelector('dialog');
+  const form = el('project');
+  const rules = text => [...new Set(text.split(/[,\n]/).map(x => x.trim()).filter(Boolean))];
+  const policy = () => ({allow:rules(el('allow').value), exclude:rules(el('exclude').value)});
+  const original = policy();
+  let editing, stage;
+  function show(next) {
+    stage = next;
+    form.querySelector('[role=alert]').textContent = '';
+    for (const id of ['identity','scope','diff']) {
+      el(id).hidden = id !== stage;
+      for (const input of el(id).querySelectorAll('input,textarea')) input.disabled = id !== stage;
+    }
+    const first = stage === (editing ? 'scope' : 'identity');
+    el('back').hidden = first;
+    el('step').textContent = (editing ? 'EDIT SCOPE' : 'NEW PROJECT') + (first ? '   /   1 of 2' : '   /   2 of 2');
+    el('heading').textContent = stage === 'identity' ? 'Name your project' :
+      stage === 'diff' ? 'Review scope changes' : editing ? 'Edit project scope' : 'Define your scope';
+    el('continue').textContent = first ? (editing ? 'Review changes' : 'Next') :
+      editing ? 'Save changes' : 'Create project';
+    el(stage === 'identity' ? 'name' : stage === 'scope' ? 'allow' : 'back').focus();
+  }
+  function openProject(edit) {
+    editing = edit;
+    form.reset();
+    if (!edit) el('allow').value = el('exclude').value = '';
+    dialog.showModal();
+    show(edit ? 'scope' : 'identity');
+  }
+  el('new').onclick = () => openProject(false);
+  if (el('edit')) el('edit').onclick = () => openProject(true);
+  el('close').onclick = () => dialog.close();
+  el('back').onclick = () => show(editing ? 'scope' : 'identity');
+  form.onsubmit = event => {
+    event.preventDefault();
+    if (stage === 'identity') return show('scope');
+    const data = policy();
+    if (!data.allow.length) {
+      form.querySelector('[role=alert]').textContent = 'Add at least one allowed rule.';
+      return;
+    }
+    if (!editing) {
+      return send('/projects', {...data, name:el('name').value, engagement:Number(el('engagement').value),
+        test:el('test').checked}, form, el('continue'));
+    }
+    if (stage === 'scope') {
+      const changes = el('changes');
+      changes.replaceChildren();
+      for (const field of ['allow','exclude']) {
+        for (const [verb,a,b] of [['Add',data,original],['Remove',original,data]]) {
+          for (const value of a[field].filter(x => !b[field].includes(x))) {
+            const row = document.createElement('p');
+            row.textContent = verb + (field === 'allow' ? ' allowed rule • ' : ' exclusion • ') + value;
+            changes.append(row);
+          }
+        }
+      }
+      if (!changes.childElementCount) {
+        form.querySelector('[role=alert]').textContent = 'No rules have changed.';
+        return;
+      }
+      return show('diff');
+    }
+    send('/projects/' + form.dataset.id + '/scope', {...data,version:Number(form.dataset.version)},form,el('continue'));
+  };
+}
+window.addEventListener('pageshow', event => { if (event.persisted) location.reload(); });
