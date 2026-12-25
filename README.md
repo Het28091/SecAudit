@@ -227,3 +227,27 @@ Review accepted, excluded and rejected counts and the paginated record reasons. 
 The preview is bound to the signed-in session and scope version and expires after five minutes. After confirmation the browser upload workflow checks the assigned engagement before sending a findings report. If that check fails, reconnect and preview again. If the response is lost after submission, verify what arrived before retrying. A pending import can block later confirmations. An empty result never establishes safety.
 
 Run checks/browser_3b.py with a separate screenshot output folder and optionally a Chromium executable in a Playwright test environment with port 8090 free. This uses a synthetic destination and temporary database. No live deployment credentials are needed.
+
+## Stage 3C · Results and owner decisions
+
+Open Results from Home or choose View results after confirming a report. Hosts accepted counts Nmap host records. Findings returned comes from DefectDojo and may differ from the number of local observations. An open port is informational. Subfinder inventory stays separate. The import link selects the local identities present in that upload and shows their latest recorded values. All projects excludes projects marked as tests. Select a test project explicitly to see its findings.
+
+Search, filter or sort the current list. Each row shows the latest reported severity, fix, location, source, local priority and owner status. Unknown severity means a supported severity was unavailable. Changed indicates multiple distinct local revisions. Local observations are grouped by project and retained finding identity across confirmed uploads. An Open label means no current local disposition. DefectDojo status can differ.
+
+| Owner action | Required input | Stored in SecAudit | Written to DefectDojo |
+| --- | --- | --- | --- |
+| Mark fixed | Evidence note | Yes | No |
+| Accept risk or False positive | Reason | Yes | No |
+| Reopen or Undo last decision | Reason | Yes | No |
+| Override priority or Reset priority | Reason, and level for an override | Yes | No |
+
+Confirm each action. Use a short note or ticket reference without secrets. Undo restores the preceding state and records a new event. Every decision is retained in finding_events with its upload, time, resulting status and override. Include the SQLite database and original fingerprint key in backups. Earlier scanner evidence and remote findings stay unchanged. Existing Stage 2 JSON exports retain their original semantics and do not include owner decisions.
+
+A later confirmed upload containing the same identity triggers Review needed for Fixed and False positive findings, including unchanged observations. Priority changes leave the flag in place. Reopen or explicitly reassess with a reason. Import order drives this reminder, so a late upload of an older scan can also trigger it. Reusing the identical stored upload is not a new observation. Different paths, rule IDs or tool-specific identities can result in a separate finding. Pending and Unconfirmed uploads never update Results.
+
+New Nmap imports retain the explicitly open port list separately from checked scope. Older reports are shown only when rebuilding the candidate host from retained scope matches the original keyed fingerprint. Historical reports lacking sufficient proof show a warning. Earlier web reports may only retain relative paths. When grouping differs, compare the original report and DefectDojo before acting.
+
+### Reserved work
+
+* 3E includes Settings, hiding and restoring test projects, a documented password reset, and both the coverage summary and unresolved imports on page one of every report, including zero counts.
+* Nuclei compatibility remains a separate backlog item. No additional protocols or relaxed scope rules are included in 3C.

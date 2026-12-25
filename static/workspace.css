@@ -51,3 +51,24 @@ nav a:not([aria-current]){background:none;box-shadow:none}nav a:hover{background
 .decision{margin:23px 0;flex-wrap:wrap}.decision small{margin-top:5px}
 button:disabled{cursor:default;opacity:.55}
 @media(max-width:650px){#drop,.decision .row{flex-wrap:wrap}.record{gap:9px;font-size:13px}.record b{min-width:75px;padding:4px 6px}}
+
+.results{overflow-wrap:anywhere}.results h1{margin:8px 0}.results .dashboard{align-items:start}
+.results article+article,.results article h2:not(:first-child){margin-top:22px}
+.results .editor select{display:block;margin-top:6px;width:100%}.editor .check{margin:20px 0;justify-content:flex-start}
+.timeline>div,.finding{border-top:1px solid var(--edge);padding:16px 0;margin-top:10px}
+.timeline p{margin:4px 0}.timeline small,.finding span small:first-child{margin-bottom:6px}
+.bands{display:grid;grid-template-columns:repeat(6,1fr);gap:10px;margin:25px 0}
+.bands a,.finding{text-decoration:none;color:inherit}.bands a{padding:15px 18px;border-top:4px solid var(--edge)}
+.bands a:nth-child(1){border-top-color:#cc484e}.bands a:nth-child(2){border-top-color:#e48448}
+.bands a:nth-child(3){border-top-color:#e5b44f}.bands a:nth-child(4){border-top-color:#41ad99}
+.bands a:nth-child(5){border-top-color:#769ad5}.bands strong{font-size:28px}
+.bands a:hover,.finding:hover{background:var(--tint)}
+#filters{display:flex;flex-wrap:wrap;gap:8px;align-items:center;margin-bottom:14px}
+#filters input{flex:2 1 145px;min-width:0}#filters select{flex:1 1 auto}
+#filters input,#filters select{padding:10px 7px;font-size:14px}
+.finding{display:grid;grid-template-columns:minmax(0,3fr) 1fr 1fr 1.3fr 12px;align-items:center;gap:12px;font-size:14px}
+.finding small{margin-top:4px}.finding strong,.finding em{display:block;font-size:13px;color:var(--warn)}
+.finding em{display:inline;font-style:normal}.listing>.row{margin-top:12px;font-size:14px}
+#success .metrics{grid-template-columns:1fr 1fr}#success a{display:inline-block;margin-right:14px}
+@media(max-width:950px){.bands{grid-template-columns:repeat(3,1fr)}.results .dashboard{grid-template-columns:minmax(0,1fr)}.editor{grid-row:1}}
+@media(max-width:650px){.bands a{padding:9px}.finding{grid-template-columns:repeat(3,1fr)}.finding>span:first-child{grid-column:1/-1}.finding>b{display:none}#success .metrics{grid-template-columns:1fr}}

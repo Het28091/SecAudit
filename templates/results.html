@@ -1,0 +1,78 @@
+{% extends "base.html" %}
+{% block title %}Results{% endblock %}
+{% block body %}
+<script src="/static/results.js" defer></script>
+{% set home = '/?project=' ~ pid if pid else '/' %}
+<div class="layout">
+<aside>{{ brand() }}
+<nav aria-label="Workspace"><p class="eyebrow">WORKSPACE</p>
+<a href="{{home}}"><small>01</small>Home</a>
+{% if pid %}<a href="{{home}}&amp;view=upload"><small>02</small>Upload</a>{% endif %}
+<a aria-current="page" href="/results"><small>03</small>Results</a>
+{% for name in ['Coverage','History','Settings'] %}<span aria-disabled="true"><small>0{{loop.index+3}}</small>{{name}}</span>{% endfor %}</nav>
+<div class="account"><small>LOCAL WORKSPACE</small>Owner account</div></aside>
+<div class="main">
+<header><label class="switch">Project<select id="scopeSelect"><option value="">All projects</option>
+{% for p in projects %}<option value="{{p.id}}" {{'selected' if pid==p.id}}>{{p.name}}{{' · Test' if p.test}}</option>{% endfor %}
+</select></label>{{theme()}}<button class="quiet" id="logout">Sign out</button></header>
+<main class="content results">
+{% if focus %}
+<a class="backlink" href="{{link(item=None,project=None if request.args.get('all') else pid,all=None)}}">← Back to results</a>
+<div class="row"><h1>{{focus.name}}</h1><b class="badge {{focus.severity|lower}}">{{focus.severity}} severity</b></div>
+<p>{{focus.project_name}} &nbsp; / &nbsp; {{focus.tool}} &nbsp; / &nbsp; {{focus.location}}</p>
+{% if focus.review %}<div class="notice"><b>Review needed · Reported again</b><p>Your {{focus.status}} decision is still in place. Review the latest evidence before deciding again.</p></div>{% endif %}
+<div class="dashboard">
+<div>
+<article class="panel"><p class="eyebrow">LATEST REPORT · {{focus.at}} UTC</p>
+<h2>What was reported</h2><p>{{focus.message or 'Review the reported location and confirm the impact before taking action.'}}</p>
+{% if focus.reference %}<small>Redacted reference · {{focus.reference}}</small>{% endif %}
+<h2>Suggested fix</h2><p>{{focus.fix}}</p></article>
+<article class="panel timeline"><h2>Decision history</h2>
+{% for e in focus.events|reverse %}<div><small>{{e.created}} UTC · SecAudit only</small><b>{{e.action}} → {{e.status}}</b>
+{% if e.priority %} · {{e.priority}} priority{% endif %}<p>{{e.reason}}</p></div>
+{% else %}<p>No owner decisions yet.</p>{% endfor %}</article>
+<article class="panel timeline"><h2>Report revisions</h2>
+{% for h in focus.history|reverse %}<div><small>{{h.at}} UTC</small><b>{{h.data.severity}} · {{h.data.location}}</b><p>{{h.data.message}}</p><p>{{h.data.fix}}</p></div>{% endfor %}</article>
+</div>
+<article class="panel editor"><div class="row"><h2>{{focus.status}}</h2><b class="badge">{{focus.priority}} priority</b></div>
+<p>Every decision stays in SecAudit. DefectDojo and the original report remain unchanged.</p>
+<form id="decision" data-url="/projects/{{pid}}/results/{{focus.identity}}/decision" data-upload="{{focus.upload}}" data-revision="{{focus.revision}}">
+<label>Decision<select id="action">{% for action in actions %}<option>{{action}}</option>{% endfor %}</select></label>
+<label id="priorityField" hidden>New priority<select id="rank">{% for level in levels[:-1] %}<option>{{level}}</option>{% endfor %}</select></label>
+<label><span id="reasonLabel">Evidence of the fix</span><textarea id="reason" required minlength="3" maxlength="500" rows="3"></textarea></label>
+<small>Use a short note or ticket number. Leave out credentials, links and code.</small>
+<label class="check"><input type="checkbox" required id="agree">Confirm this local decision</label>
+<p role="alert"></p><button>Save decision</button></form></article>
+</div>
+{% else %}
+<div class="row"><div><p class="eyebrow">FINDINGS</p><h1>{{'Import results' if upload else 'Results'}}</h1></div>
+<a class="backlink" href="{{'/results?project=' ~ pid if upload else home}}">{{'All project results' if upload else 'Back to Home'}} →</a></div>
+<p class="subtitle">Latest local observations by severity. {{'Test projects are excluded. Select one above to review it.' if not pid else 'Owner decisions stay in SecAudit.'}}</p>
+{% if counts['Unknown'] %}<p>Unknown means this report has no supported severity label.</p>{% endif %}
+{% if incomplete %}<div class="notice">{{incomplete}} older import(s) lack verifiable local detail. Their findings may be missing here. Check DefectDojo.</div>{% endif %}
+{% if reviews %}<div class="notice"><a class="backlink" href="{{link(review=1,page=None,status=None,priority=None,severity=None,tool=None,q=None)}}">{{reviews}} reported again · Review decisions →</a></div>{% endif %}
+<section class="bands">{% for level in levels %}<a href="{{link(severity=level,page=None)}}" class="panel"><small>{{level}}</small><strong>{{counts[level]}}</strong></a>{% endfor %}</section>
+<section class="panel listing">
+<form id="filters">
+<input name="q" aria-label="Search findings" placeholder="Search findings…" value="{{request.args.get('q','')}}" maxlength="160">
+{% for key,choices in filters.items() %}<select name="{{key}}" aria-label="{{key|title}}"><option value="">{{key|title}}</option>{% for choice in choices %}<option {{'selected' if request.args.get(key)==choice}}>{{choice}}</option>{% endfor %}</select>{% endfor %}
+<select aria-label="Sort" name="sort">{% for sort in ['Priority','Newest','Severity'] %}<option value="{{sort}}" {{'selected' if request.args.get('sort')==sort}}>By {{sort|lower}}</option>{% endfor %}</select>
+<button>Apply</button>
+</form>
+<div class="row"><small>{{total}} local result{{'' if total==1 else 's'}} · Page {{page}} of {{pages}}</small><a class="backlink" href="/results?{{'project=' ~ pid if pid}}{{'&upload=' ~ upload if upload}}">Clear filters</a></div>
+{% for r in rows %}
+<a class="finding" href="{{link(project=r.project,item=r.identity,all=1 if not pid else None)}}">
+<span><b>{{r.name}}</b>{% if r.changed %} <em>Changed</em>{% endif %}<small>{{r.tool}} · {{r.project_name}} · {{r.location}}</small>
+{% if r.reference %}<small>Reference · {{r.reference}}</small>{% endif %}
+<small>{{r.fix|truncate(100)}}</small></span>
+<span><small>Severity</small><b class="badge {{r.severity|lower}}">{{r.severity}}</b></span>
+<span><small>Priority</small>{{r.priority}}{{' *' if r.override}}</span>
+<span><small>Status</small>{{r.status}}{% if r.review %}<strong>Review needed</strong>{% endif %}</span><b>›</b></a>
+{% else %}<p class="empty">No matching local findings. This does not establish that a project is secure.</p>{% endfor %}
+<div class="row"><small>* Owner priority override</small>
+{% if page>1 %}<a class="backlink" href="{{link(page=page-1)}}">← Previous</a>{% endif %}
+{% if page<pages %}<a class="backlink" href="{{link(page=page+1)}}">Next →</a>{% endif %}</div>
+</section>
+{% endif %}
+</main></div></div>
+{% endblock %}

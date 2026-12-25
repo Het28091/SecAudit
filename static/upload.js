@@ -101,6 +101,7 @@
   }
   async function preview(files) {
     if (busy) return;
+    el('success').hidden=true;
     release();
     issue('');
     text('remaining','');
@@ -158,8 +159,19 @@
       if (response.status===404) return issue('This preview expired or was already used. Check previous imports before continuing.');
       if (!response.ok) return issue(result.error || uncertain);
       text('headingUpload',result.reused?'Already imported':'Import complete');
+      const nmap=(result.tool||'').toLowerCase()==='nmap';
       text('status',result.hosts ? result.accepted+' inventory entries saved locally.' :
-        'DefectDojo returned '+result.total+(result.total===1?' finding.':' findings.'));
+        nmap ? 'One host can have several findings. Open ports alone do not prove a vulnerability.' :
+        'Results show the latest local details for the records in this import.');
+      if (!result.hosts) {
+        text('unit',nmap?'Hosts accepted':'Records accepted');
+        text('saved',result.accepted);
+        text('returned',Number.isInteger(result.total)?result.total:'Unavailable');
+        el('viewResults').href='/results?project='+el('project').dataset.id+'&upload='+result.id;
+        el('success').hidden=false;
+        el('drop').hidden=true;
+        el('steps').hidden=true;
+      }
       if (result.warning) issue(result.warning);
       el('review').hidden=true;
     } catch { text('status',''); issue(uncertain); }

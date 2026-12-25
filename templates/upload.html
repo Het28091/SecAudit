@@ -13,6 +13,12 @@
 <button id="choose">Choose file</button>
 </article>
 <p id="status" role="status"></p>
+<div id="success" hidden>
+<div class="metrics"><article class="panel"><h2 id="unit"></h2><strong id="saved"></strong><small>Accepted in SecAudit</small></article>
+<article class="panel"><h2>Findings returned</h2><strong id="returned"></strong><small>Reported by DefectDojo</small></article></div>
+<a id="viewResults" class="primary">View results →</a>
+<a class="backlink" href="/?project={{project.id}}&amp;view=upload">Upload another</a>
+</div>
 <article class="panel" id="guide"><h2>Supported reports</h2>
 <p>Nmap XML · Subfinder text or JSONL · Nuclei JSON or JSONL · ZAP XML · Semgrep, Gitleaks or Trivy JSON</p>
 <p>Choose an existing report. SecAudit identifies the tool from the contents. This starts a new import in the selected project.</p>

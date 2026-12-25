@@ -19,6 +19,7 @@ from preview import review, detect
 from reconcile import install, revisions, inspect
 import evidence as coverage
 import workspace
+import results
 
 
 def outbound_policy(addresses):
@@ -56,6 +57,12 @@ def create_app(database, key, password_hash, dojo, fingerprint_key):
             id INTEGER PRIMARY KEY, project INTEGER NOT NULL, previous TEXT NOT NULL,
             replacement TEXT NOT NULL, created TEXT DEFAULT CURRENT_TIMESTAMP);
         CREATE TABLE IF NOT EXISTS test_projects(project INTEGER PRIMARY KEY);
+        CREATE TABLE IF NOT EXISTS finding_events(
+            id INTEGER PRIMARY KEY, project INTEGER NOT NULL, identity TEXT NOT NULL,
+            upload INTEGER NOT NULL, action TEXT NOT NULL, reason TEXT NOT NULL,
+            status TEXT NOT NULL, priority TEXT, reviewed INTEGER NOT NULL,
+            created TEXT DEFAULT CURRENT_TIMESTAMP);
+        CREATE INDEX IF NOT EXISTS finding_event_lookup ON finding_events(project,identity,id);
         CREATE TABLE IF NOT EXISTS project_requests(
             name TEXT PRIMARY KEY, product INTEGER NOT NULL, marker TEXT NOT NULL UNIQUE,
             spec TEXT NOT NULL, state TEXT NOT NULL, project INTEGER);
@@ -351,7 +358,8 @@ def create_app(database, key, password_hash, dojo, fingerprint_key):
                 (pid, digest)).fetchone()
             if existing and existing["state"] == "Imported":
                 g.db.commit()
-                return {"id": existing["id"], "reused": True, **read(existing["id"])}
+                return {"id": existing["id"], "reused": True, "accepted": info["accepted"],
+                        "tool": info["tool"], **read(existing["id"])}
         state = "Pending"
         if payload is None:
             state = "Inventory"
@@ -411,6 +419,7 @@ def create_app(database, key, password_hash, dojo, fingerprint_key):
     install(app, dojo)
     coverage.install(app)
     workspace.install(app)
+    results.install(app)
     return app
 
 

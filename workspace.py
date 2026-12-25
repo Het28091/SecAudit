@@ -87,28 +87,15 @@ def lookup(pid):
 
 
 def overview(pid):
-    # Use only confirmed local revisions. A reported issue is not necessarily still open.
-    latest = {}
-    pending = 0
-    for row in g.db.execute("SELECT id,state,metadata FROM uploads WHERE project=? ORDER BY id", (pid,)):
-        if row["state"] in ("Unconfirmed", "Pending", "RetryReady"):
-            pending += 1
-        if row["state"] != "Imported":
-            continue
-        report = json.loads(row["metadata"])
-        for obs in report.get("observations", []):
-            if not report.get("details"):
-                continue
-            item = report["details"][obs["index"]]
-            level = str(item.get("severity", item.get("Severity", "unknown"))).lower()
-            level = {"error": "high", "warning": "medium"}.get(level, level)
-            label = item.get("name") or item.get("rule") or item.get("VulnerabilityID") or item.get("ID")
-            loc = item.get("path") or item.get("target") or ", ".join(item.get("paths", []))
-            latest[obs["identity"]] = (level, label, loc, report["tool"].split("-")[0])
-    order = ["critical", "high", "medium", "low", "info"]
-    ranked = sorted(latest.values(), key=lambda x: order.index(x[0]) if x[0] in order else 5)
+    from results import collect, LEVELS
+    rows, incomplete = collect(pid)
+    pending = g.db.execute("""SELECT count(*) FROM uploads WHERE project=?
+        AND state IN ('Unconfirmed','Pending','RetryReady')""", (pid,)).fetchone()[0]
+    rows.sort(key=lambda x: (not x["review"], LEVELS.index(x["priority"]), -x["upload"]))
+    ranked = [(x["severity"].lower(), x["name"], x["location"], x["tool"]) for x in rows]
     counts = Counter(item["status"] for item in coverage_matrix(pid)["coverage"])
-    return dict(issues=ranked[:3], total=len(ranked), pending=pending, counts=counts)
+    return dict(issues=ranked[:3], total=len(ranked), pending=pending, counts=counts,
+                reviews=sum(x["review"] for x in rows), incomplete=len(incomplete))
 
 
 def install(app):

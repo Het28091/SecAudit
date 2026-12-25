@@ -114,6 +114,7 @@ def exercise(page, dest, password, out):
     assert len(dest.sent)==1 and len(json.loads(dest.sent[0]))==1
     assert b'private.example.test' not in dest.sent[0]
     snap('07-confirmed')
+    page.get_by_text('Upload another',exact=True).click()
     for kind,raw,_ in cases():
         choose(raw,(2 if kind=='gitleaks' else 1,0,0),'report.data')
         if kind=='gitleaks':
@@ -127,6 +128,9 @@ def exercise(page, dest, password, out):
     expect(page.locator('#headingUpload')).to_have_text('Import complete')
     assert len(dest.sent)==2 and b'<nmaprun' in dest.sent[1]
     assert all(x not in dest.sent[1] for x in (b'PRIVATE_', b'xml-stylesheet', b'DOCTYPE'))
+    expect(page.locator('#saved')).to_have_text('1')
+    expect(page.locator('#returned')).to_have_text('1')
+    page.get_by_text('Upload another',exact=True).click()
     dest.offline=True
     page.set_viewport_size({'width':390,'height':844})
     page.select_option('#theme','Dark')
