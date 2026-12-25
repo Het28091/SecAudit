@@ -142,7 +142,8 @@ def semgrep(data, fields):
     if data.get("errors") or data.get("findings"):
         raise ValueError
     for item in data["results"]:
-        level = severity(item["extra"]["severity"], ("INFO", "WARNING", "ERROR"))
+        level = severity(item["extra"]["severity"],
+                         ("INFO", "WARNING", "ERROR", "LOW", "MEDIUM", "HIGH", "CRITICAL"))
         metadata = item["extra"].get("metadata", {})
         codes = metadata.get("cwe", [])
         codes = [codes] if isinstance(codes, str) else codes

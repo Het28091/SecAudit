@@ -1,0 +1,33 @@
+<script src="/static/upload.js" defer></script>
+<section id="upload" data-endpoint="{{url_for('upload',pid=project.id)}}">
+<div class="row"><div><p class="eyebrow">UPLOAD &nbsp; / &nbsp; {{project.name}}</p>
+<h1 id="headingUpload">Choose a report</h1></div>
+<a class="backlink" href="/?project={{project.id}}">Back to Home</a></div>
+<p class="subtitle" id="steps">1 &nbsp; Choose file &nbsp; / &nbsp; 2 &nbsp; Review records &nbsp; / &nbsp; 3 &nbsp; Confirm</p>
+<div role="alert" id="problem"></div>
+{% if pending %}<div class="notice">An earlier import needs review. Resolve it before sending any new report.</div>{% endif %}
+<article class="panel" id="drop">
+<div><h2 id="fileTitle">Drop one report here</h2>
+<p id="format">Up to 2 MB. The file is checked locally before import.</p></div>
+<input type="file" id="file" hidden>
+<button id="choose">Choose file</button>
+</article>
+<p id="status" role="status"></p>
+<article class="panel" id="guide"><h2>Supported reports</h2>
+<p>Nmap XML · Subfinder text or JSONL · Nuclei JSON or JSONL · ZAP XML · Semgrep, Gitleaks or Trivy JSON</p>
+<p>Choose an existing report. SecAudit identifies the tool from the contents. This starts a new import in the selected project.</p>
+</article>
+<div id="review" hidden>
+<div class="metrics">
+{% for key,label,note in [('accepted','Accepted','In scope and readable'),('excluded','Excluded','Outside the allowed scope'),('rejected','Rejected','Invalid or unsupported')] %}
+<article class="panel"><h2>{{label}}</h2><strong id="{{key}}"></strong><small>{{note}}</small></article>
+{% endfor %}</div>
+<article class="panel"><div class="row"><h2>What will happen</h2><small id="range"></small></div>
+<div id="records"></div>
+<div id="pages" class="row" hidden><button class="quiet" id="prev">Previous</button><button class="quiet" id="next">Next</button></div>
+</article>
+<div class="row decision"><div><b id="destination"></b><small id="remaining"></small></div>
+<div class="row"><button class="quiet" id="cancel">Cancel</button>
+<button id="confirm" disabled>Confirm</button></div></div>
+</div>
+</section>

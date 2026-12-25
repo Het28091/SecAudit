@@ -157,3 +157,45 @@ Source b943634 on the same workspace branch. On Windows with Docker Desktop and 
 Fixture tests initially needed a missing test helper and a JavaScript async handler fix. After correction Chromium 160.0.8195.19 passed simulated offline, explicit rejection and retry, checking no projects appeared before success. HTTP tests cover a lost response and ambiguous matches. An uncertain request without a visible match remains reserved and needs manual review. No live failure was deliberately induced.
 
 70 unittest cases passed. pip check, pip-audit, Node syntax, Docker build, Compose validation and staged diff checks passed. Browser automation was run separately from CI. No 3B work or merge.
+
+## Stage 3B · synthetic browser acceptance
+
+Accepted Stage 3A merged into main at d2b3085 with both parents preserved. GitHub Actions 51401037220 passed all nine steps. Stage 3B source e2c0531 runs on a separate branch.
+
+Windows Python 3.14.0, Chromium 160.0.8195.19 via Playwright. Both browser_3a.py and browser_3b.py passed against isolated local apps. The Stage 3B check used a synthetic project, real browser file selection and a scripted drop event. A local adapter simulated DefectDojo including an offline preflight. No actual project or engagement ID was entered in the UI.
+
+* Nuclei mixed preview 1 accepted / 1 excluded / 1 rejected. Only the accepted record reached the adapter on successful confirmation. No write on preview, server expiry (clock advanced in test) or offline check. Re-preview after reconnect succeeded.
+* Invalid report and excluded-only inventory had no confirmation. ZAP JSON returned XML instructions. Nmap XML with a JSON filename was correctly identified and confirmed. Subfinder inventory worked offline in dark mobile layout. Browser also previewed and canceled all five findings formats with redacted fixtures.
+* 73 unittest cases passed, Python dependency consistency and audit passed, Compose validation and both JavaScript syntax checks passed. The initial packaging check ran before the image existed. After the build, the read-only offline image check verified upload assets and application imports.
+* No live report submission, no production volumes mounted and no other browser engines tested. Stage 3C pending approval.
+
+## Stage 3B · XML compatibility retest
+
+Source 79c15df on codex/stage-3b-upload. All 77 unit tests passed. Both JavaScript syntax checks, pip check, pip-audit, Compose validation and Docker build passed. Both browser scripts initially failed to bind occupied port 8090. Chromium 160.0.8195.19 passed both in an isolated copy with the application and browser scripts using loopback port 38491 instead. The running service was left alone.
+
+Synthetic NMAP_FULL passed auto detection under a JSON filename, preview (1 accepted / 0 excluded / 0 rejected), confirmation and sanitized delivery to a fake destination. Tests checked that the open port remained while comments, arguments, scripts, banner, stylesheet and DTD marker did not. Negative tests rejected subsets, entity declarations and external identifiers through detection, preview and sanitization. No private report or live DefectDojo submission.
+
+### Published report checks
+
+Parsed upstream samples in memory using detect and review with test-only scope derived from valid reported hosts. No reported assets contacted. Counts are preview records, not verified findings or DefectDojo readback. No scanners were run. Source snapshots and issue excerpts represent specific versions only. No external report contents are included in Git.
+
+| Source and input | Accepted | Excluded | Rejected |
+| --- | ---: | ---: | ---: |
+| projectdiscovery/subfinder issue 245, first three output JSON lines | 3 | 0 | 0 |
+| gitleaks/gitleaks 5f6ec56cfa testdata/expected/report/json_simple.json | 1 | 0 | 0 |
+| semgrep/semgrep 1ddf67633d test_join/test_basic user-input-with-unescaped-extension results.json | 1 | 0 | 0 |
+| aquasecurity/trivy b2f6600b80 integration/testdata alpine-39-high-critical and almalinux-8 JSON golden files | 3 | 0 | 0 |
+| projectdiscovery/nuclei issues 1915 and 3524, complete HTTP JSON lines | 2 | 0 | 1 |
+| zaproxy/zap-extensions d6c1d581a9 basic-traditional-xml.xml | 1 | 0 | 0 |
+
+Additional compatibility corpus from DefectDojo/django-DefectDojo 3.6.200 under unittests/scans. These are upstream parser fixtures with no independent guarantee of how they were produced.
+
+| Files by tool | Accepted | Excluded | Rejected |
+| --- | ---: | ---: | ---: |
+| Gitleaks gitleaks8_many | 4 | 0 | 0 |
+| Semgrep semgrep_version_1_30_0_line_26 and high-medium-low-severities | 8 | 0 | 0 |
+| Trivy scheme_2_many_vulns and issue_14136 | 5 | 0 | 1 |
+| Nuclei multiple_matches, issue_14071, issue_9201, many_findings_third, multiple_v3 and many_findings_new | 4 | 0 | 36 |
+| ZAP zap_2.16.1_with_req_resp and dvwa_baseline_dojo | 23 | 0 | 0 |
+
+Semgrep's LOW records now pass. Trivy issue_14136 contains parent traversal in a target path. Nuclei issue 3524 fails hostname validation. Additional Nuclei fixtures include non-HTTP records and hostnames outside the supported syntax. These limits remain in force. Detection alone does not establish record compatibility. Stage 3B remains pending owner review.

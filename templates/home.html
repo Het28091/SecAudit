@@ -1,12 +1,14 @@
 {% extends "base.html" %}
-{% block title %}Home{% endblock %}
+{% set uploading = project and request.args.get('view') == 'upload' %}
+{% block title %}{{ 'Upload' if uploading else 'Home' }}{% endblock %}
 {% block body %}
 <div class="layout">
 <aside>{{ brand() }}
 <nav aria-label="Workspace"><p class="eyebrow">WORKSPACE</p>
-<a href="{{ '/?project=' ~ project.id if project else '/' }}" aria-current="page"><small>01</small> Home</a>
-{% for label in ['Upload','Results','Coverage','History','Settings'] %}
-<span aria-disabled="true"><small>0{{ loop.index+1 }}</small>{{ label }}</span>
+<a href="{{ '/?project=' ~ project.id if project else '/' }}" {% if not uploading %}aria-current="page"{% endif %}><small>01</small> Home</a>
+{% if project %}<a href="/?project={{project.id}}&amp;view=upload" {% if uploading %}aria-current="page"{% endif %}><small>02</small>Upload</a>{% endif %}
+{% for label in ['Results','Coverage','History','Settings'] %}
+<span aria-disabled="true"><small>0{{ loop.index+2 }}</small>{{ label }}</span>
 {% endfor %}<small>More sections coming soon</small></nav>
 <div class="account"><small>LOCAL WORKSPACE</small>Owner account</div></aside>
 <div class="main">
@@ -16,12 +18,16 @@
 {% else %}Home{% endif %}
 {{ theme() }}<button class="quiet" id="logout">Sign out</button></header>
 <main class="content">
+{% if uploading %}
+{% include "upload.html" %}
+{% else %}
 <div class="row"><div><p class="eyebrow">HOME</p>
 <h1>{{ 'What needs attention?' if project else 'Your projects' }}</h1></div>
-<button id="new">+ New project</button></div>
+<div class="row"><button id="new" class="quiet">+ New project</button>
+{% if project %}<a class="primary" href="/?project={{project.id}}&amp;view=upload">Upload a report</a>{% endif %}</div></div>
 <div role="alert"></div>
 {% if project %}
-<p class="subtitle">{{project.name}} &nbsp; / &nbsp; DefectDojo engagement {{project.engagement}}</p>
+<p class="subtitle">{{project.name}}</p>
 <section class="metrics">
 {% for title,n,note in [('Reported issues',total,'With local revision details'),('Not tested',counts['Not tested'],'No check recorded'),('Other gaps',counts['Unknown']+counts['Partial']+counts['Failed'], '%d unknown · %d partial · %d failed'|format(counts['Unknown'],counts['Partial'],counts['Failed']))] %}
 <article class="panel"><h2>{{title}}</h2><strong>{{n}}</strong><small>{{note}}</small></article>
@@ -40,6 +46,7 @@
 <p class="foot">Coverage counts use saved asset and tool records. Ranges and wildcards are not expanded.</p>
 {% else %}
 <article class="panel empty"><h2>Create your first project</h2><p>Choose a name, then define what belongs here.</p></article>
+{% endif %}
 {% endif %}
 </main></div></div>
 <dialog aria-labelledby="heading"><form id="project" method="post" data-id="{{project.id}}" data-version="{{project.version}}">

@@ -9,10 +9,75 @@ from defusedxml.common import DefusedXmlException
 
 from reports import Excluded, fingerprint, prepare, snapshot, unique
 from evidence import observations
+from policy import report_xml
 
 
 def parse_json(raw):
     return json.loads(raw, object_pairs_hook=unique)
+
+
+def detect(raw):
+    """Classify in memory by structure. Never use filenames or execute content."""
+    text = raw.decode("utf-8-sig").strip()
+    if not text:
+        raise ValueError
+    if text.startswith("<"):
+        root = report_xml(raw)
+        if root.tag == "OWASPZAPReport":
+            return "zap-xml"
+        if root.tag == "nmaprun":
+            return "nmap"
+        raise ValueError
+    if not text.startswith(("{", "[")):
+        from policy import rule
+        for line in text.splitlines()[:10000]:
+            try:
+                if "/" in line or "*" in line:
+                    continue
+                rule(line)
+            except ValueError:
+                continue
+            return "subfinder-txt"
+        raise ValueError
+    array = text.startswith("[")
+    try:
+        obj = parse_json(text)
+    except json.JSONDecodeError:
+        if array:
+            raise ValueError
+        obj = None
+    if isinstance(obj, dict):
+        signatures = sum(key in obj for key in ("site", "results", "Results", "template-id", "Secret"))
+        if signatures > 1:
+            raise ValueError
+        if "site" in obj or "@version" in obj:
+            return "zap-json"
+        if "results" in obj and "Results" not in obj:
+            return "semgrep"
+        if "SchemaVersion" in obj and "Results" in obj and "results" not in obj:
+            return "trivy"
+    if isinstance(obj, list):
+        rows = obj
+    else:
+        rows = []
+        for line in text.splitlines()[:10000]:
+            try:
+                rows.append(parse_json(line))
+            except json.JSONDecodeError:
+                continue
+    kinds = set()
+    for row in rows:
+        if not isinstance(row, dict):
+            continue
+        if "template-id" in row:
+            kinds.add("nuclei-json" if array else "nuclei-jsonl")
+        elif "host" in row and not array and not any(key in row for key in ("matched-at", "info", "matcher-name")):
+            kinds.add("subfinder-jsonl")
+        if "Secret" in row or "RuleID" in row:
+            kinds.add("gitleaks" if array else "unsupported")
+    if len(kinds) != 1 or "unsupported" in kinds:
+        raise ValueError
+    return kinds.pop()
 
 
 def provenance(kind, raw):

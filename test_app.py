@@ -217,6 +217,42 @@ class ApiTests(unittest.TestCase):
         self.assertFalse(self.server.calls)
         self.assertFalse(self.get("/uploads").json["uploads"])
 
+    def test_full_nmap_auto_preview_and_confirm(self):
+        from fixtures_b import NMAP_FULL
+        self.setup_project()
+        response = self.client.post("/projects/1/uploads", data=NMAP_FULL,
+            headers={**HEADERS, "X-SecAudit-Format": "auto"}, base_url=BASE,
+            content_type="application/octet-stream")
+        self.assertEqual(response.status_code, 200)
+        self.assertEqual(response.json["counts"], dict(accepted=1, excluded=0, rejected=0))
+        self.assertFalse(self.server.calls)
+        self.server.replies.insert(0, (200, {"id": 9}))
+        ticket = dict(preview=response.json["preview"], confirm=True)
+        self.assertEqual(self.post("/imports/confirm", json=ticket).status_code, 201)
+        body, = [body for _, body, _ in self.server.calls if body]
+        self.assertIn(b'portid="443"', body)
+        for marker in (b"PRIVATE_", b"DOCTYPE", b"stylesheet", b"<script"):
+            self.assertNotIn(marker, body)
+            self.assertNotIn(marker, response.data)
+
+    def test_auto_preview_offline_and_recovery(self):
+        self.setup_project()
+        def ticket():
+            result = self.client.post("/projects/1/uploads", data=XML,
+                headers={**HEADERS, "X-SecAudit-Format": "auto"}, base_url=BASE,
+                content_type="application/octet-stream")
+            self.assertEqual(result.status_code, 200)
+            return dict(preview=result.json["preview"], confirm=True)
+
+        first = ticket()
+        self.assertFalse(self.server.calls)
+        self.server.replies[:0] = [(503, {}), (200, {"id": 9})]
+        self.assertEqual(self.post("/imports/confirm",json=first).status_code, 503)
+        self.assertEqual(self.get("/uploads").json["uploads"], [])
+        self.assertEqual(self.post("/imports/confirm",json=first).status_code, 404)
+        self.assertEqual(self.post("/imports/confirm",json=ticket()).status_code, 201)
+        self.assertEqual(sum(bool(body) for _, body, _ in self.server.calls), 1)
+
     def test_failed_delta_preserves_existing(self):
         self.setup_project()
         self.upload()

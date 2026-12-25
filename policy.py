@@ -95,19 +95,31 @@ def clean_host(host, scope):
     return clean, None
 
 
-def sanitize(raw, scope):
+def report_xml(raw):
+    """Allow Nmap's exact empty prolog marker. Never load a stylesheet or DTD."""
+    raw = raw.removeprefix(b"\xef\xbb\xbf")
+    body, removed = re.subn(
+        rb'\A((?:<\?xml[ \t\r\n]+[^<>?]*\?>)?[ \t\r\n]*)<!DOCTYPE nmaprun>',
+        rb'\1', raw, count=1)
     try:
-        # Only the literal, empty marker in the prolog. No external or internal subset.
-        raw = re.sub(rb'\A((?:<\?xml [^<>?]*\?>)?[ \r\n\t]*)<!DOCTYPE nmaprun>',
-                     rb'\1', raw, count=1)
-        root = fromstring(raw, forbid_dtd=True)
+        root = fromstring(body, forbid_dtd=True, forbid_entities=True, forbid_external=True)
+    except (ET.ParseError, DefusedXmlException, LookupError, OverflowError) as exc:
+        raise ValueError from exc
+    if removed and root.tag != "nmaprun":
+        raise ValueError
+    return root
+
+
+def sanitize(raw, scope):
+    root = report_xml(raw)
+    try:
         if root.tag != "nmaprun" or root.get("scanner") != "nmap":
             raise ValueError
         start = int(root.get("start", ""))
         timestamp = datetime.fromtimestamp(start, timezone.utc).isoformat()
         if start < 0 or not root.findall("host"):
             raise ValueError
-    except (ET.ParseError, DefusedXmlException, LookupError, OverflowError, OSError) as exc:
+    except (OverflowError, OSError) as exc:
         raise ValueError from exc
     out = ET.Element("nmaprun", scanner="nmap", start=str(start))
     rejected = []
