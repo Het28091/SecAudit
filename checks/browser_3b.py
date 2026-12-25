@@ -14,7 +14,7 @@ from werkzeug.serving import make_server
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 from app import create_app
 from dojo import DojoError
-from fixtures_b import examples
+from fixtures_b import examples, NMAP_FULL
 from test_local_fields import cases
 
 
@@ -120,11 +120,13 @@ def exercise(page, dest, password, out):
             assert 'FAKE_PRIVATE' not in page.locator('#records').inner_text()
         page.click('#cancel')
         expect(page.locator('#guide')).to_be_visible()
-    choose(sample['nmap'],(1,0,0),'report.json')
+    choose(NMAP_FULL,(1,0,0),'report.json')
     expect(page.locator('#format')).to_contain_text('Nmap XML')
+    snap('09-nmap')
     page.click('#confirm')
     expect(page.locator('#headingUpload')).to_have_text('Import complete')
     assert len(dest.sent)==2 and b'<nmaprun' in dest.sent[1]
+    assert all(x not in dest.sent[1] for x in (b'PRIVATE_', b'xml-stylesheet', b'DOCTYPE'))
     dest.offline=True
     page.set_viewport_size({'width':390,'height':844})
     page.select_option('#theme','Dark')

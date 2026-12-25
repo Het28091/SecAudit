@@ -2,6 +2,26 @@
 import json
 from xml.etree import ElementTree as ET
 
+NMAP_FULL = b"""<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE nmaprun>
+<?xml-stylesheet href="file:///usr/share/nmap/nmap.xsl" type="text/xsl"?>
+<!-- Nmap 7.95 scan initiated Tue Nov 14 22:13:20 2023 as: PRIVATE_COMMAND -->
+<nmaprun scanner="nmap" args="PRIVATE_ARGS" start="1700000000" version="7.95" xmloutputversion="1.05">
+<scaninfo type="syn" protocol="tcp" numservices="3" services="80,443,8080"/>
+<verbose level="0"/><debugging level="0"/>
+<host starttime="1700000000" endtime="1700000001">
+<status state="up" reason="syn-ack" reason_ttl="64"/>
+<address addr="192.0.2.7" addrtype="ipv4"/>
+<hostnames><hostname name="library.example.test" type="PTR"/></hostnames>
+<ports><extraports state="closed" count="2"><extrareasons reason="resets" count="2"/></extraports>
+<port protocol="tcp" portid="443"><state state="open" reason="syn-ack" reason_ttl="64"/>
+<service name="https" product="PRIVATE_BANNER" method="probed" conf="10"/>
+<script id="http-title" output="PRIVATE_TITLE"/></port></ports>
+<times srtt="100" rttvar="50" to="100000"/></host>
+<runstats><finished time="1700000001" elapsed="1.00" summary="PRIVATE_SUMMARY" exit="success"/>
+<hosts up="1" down="0" total="1"/></runstats></nmaprun>
+"""
+
 
 def examples(marker):
     yield "subfinder-txt", b"a.example.test\nb.example.test\n"

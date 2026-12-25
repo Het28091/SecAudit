@@ -9,6 +9,7 @@ from defusedxml.common import DefusedXmlException
 
 from reports import Excluded, fingerprint, prepare, snapshot, unique
 from evidence import observations
+from policy import report_xml
 
 
 def parse_json(raw):
@@ -21,12 +22,7 @@ def detect(raw):
     if not text:
         raise ValueError
     if text.startswith("<"):
-        if re.match(r'(?:<\?xml[^>]*>\s*)?(?:<!DOCTYPE nmaprun>\s*)?<nmaprun\b', text):
-            return "nmap"
-        try:
-            root = fromstring(raw, forbid_dtd=True)
-        except (ET.ParseError, LookupError, DefusedXmlException) as exc:
-            raise ValueError from exc
+        root = report_xml(raw)
         if root.tag == "OWASPZAPReport":
             return "zap-xml"
         if root.tag == "nmaprun":

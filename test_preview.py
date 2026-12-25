@@ -1,13 +1,51 @@
 import json
 import unittest
 
-from fixtures_b import examples
-from policy import Scope
+from fixtures_b import examples, NMAP_FULL
+from policy import Scope, sanitize
 from preview import detect, review
 from test_local_fields import cases
 
 
 class PreviewTests(unittest.TestCase):
+    def test_nmap_full_prolog(self):
+        for raw in (NMAP_FULL, b"\xef\xbb\xbf" + NMAP_FULL.replace(b"\n", b"\r\n")):
+            payload, info = self.preview(detect(raw), raw)
+            clean, meta = sanitize(raw, Scope(["*.example.test", "192.0.2.7"], []))
+            self.assertEqual(payload, clean)
+            self.assertEqual((info["accepted"], info["excluded"], info["rejected"]), (1, [], []))
+            self.assertEqual(info["version"], "7.95")
+            self.assertTrue(meta["run"]["hosts_complete"])
+            self.assertIn(b'portid="443"', clean)
+            for marker in (b"DOCTYPE", b"stylesheet", b"PRIVATE_", b"<script", b"library.example"):
+                self.assertNotIn(marker, clean)
+
+    def test_forbidden_xml_at_every_entry(self):
+        marker = b"<!DOCTYPE nmaprun>"
+        for replacement in (
+            b'<!DOCTYPE nmaprun SYSTEM "file:///missing">',
+            b'<!DOCTYPE nmaprun PUBLIC "example" "https://example.test/test.dtd">',
+            b'<!DOCTYPE nmaprun []>', b'<!DOCTYPE nmaprun [<!ELEMENT nmaprun ANY>]>',
+            b'<!DOCTYPE nmaprun [<!ENTITY x "test">]>',
+            b'<!DOCTYPE nmaprun [<!ENTITY x SYSTEM "file:///missing">]>',
+            marker + marker, marker + b'<!DOCTYPE nmaprun [<!ENTITY x "test">]>',
+            b'<!ENTITY x "test">',
+        ):
+            raw = NMAP_FULL.replace(marker, replacement)
+            with self.subTest(replacement=replacement):
+                self.assertRaises(ValueError, detect, raw)
+                self.assertRaises(ValueError, self.preview, "nmap", raw)
+                self.assertRaises(ValueError, sanitize, raw, Scope(["192.0.2.7"], []))
+        self.assertRaises(ValueError, detect, NMAP_FULL.replace(b"PRIVATE_TITLE", b"&unknown;"))
+        self.assertRaises(ValueError, detect, marker + b"<OWASPZAPReport/>")
+
+    def test_semgrep_named_severities(self):
+        for level in ("LOW", "MEDIUM", "HIGH", "CRITICAL"):
+            raw = dict(examples("FAKE"))["semgrep"].replace(b"WARNING", level.encode())
+            payload, info = self.preview(detect(raw), raw)
+            self.assertFalse(info["rejected"])
+            self.assertEqual(json.loads(payload)["results"][0]["extra"]["severity"], level)
+
     def test_detect_supported_reports(self):
         for kind, raw in list(examples("SAMPLE")) + list(cases_as_pairs()):
             with self.subTest(kind=kind):

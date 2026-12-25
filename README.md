@@ -218,6 +218,8 @@ The separate browser check uses an isolated temporary SQLite database, simulated
 
 ## Stage 3B · upload an existing report
 
+Nmap XML may include the literal empty `<!DOCTYPE nmaprun>` marker after the optional XML declaration, followed by a stylesheet instruction and comments. The importer ignores the stylesheet and comments. It rejects internal subsets, external DTD identifiers and entity declarations. Semgrep JSON supports INFO, WARNING, ERROR, LOW, MEDIUM, HIGH and CRITICAL.
+
 Sign in and select the project by name. Choose Upload a report, then drop or select one file up to 2,000,000 bytes. The local server detects report structure instead of relying on file extensions. Confirm the detected tool and project before continuing. This flow starts a new import. Use the existing explicit reimport workflow for baseline updates.
 
 Review accepted, excluded and rejected counts and the paginated record reasons. Nothing is sent to DefectDojo while previewing. Cancel or replace the file to abandon a preview. If no records qualify, confirmation is unavailable. ZAP requires Traditional XML. Some empty or ambiguous files cannot be identified. Subfinder saves local inventory only.
