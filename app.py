@@ -20,6 +20,7 @@ from reconcile import install, revisions, inspect
 import evidence as coverage
 import workspace
 import results
+import activity
 
 
 def outbound_policy(addresses):
@@ -388,7 +389,9 @@ def create_app(database, key, password_hash, dojo, fingerprint_key):
             return {"id": uid, "coverage": "Unknown",
                     "error": "Import unconfirmed. Reconcile in DefectDojo."}, 502
         with g.db:
-            g.db.execute("UPDATE uploads SET state='Imported',test=? WHERE id=?", (test, uid))
+            info["returned_count"] = result["total"]
+            g.db.execute("UPDATE uploads SET state='Imported',test=?,metadata=? WHERE id=?",
+                         (test, json.dumps(info), uid))
         if kind != "nmap" and info["new"] and result["total"] != info["new"]:
             result["warning"] = "Record count differs. Review grouping or missing findings."
         return {"id": uid, "test": test, "coverage": coverage.summary(info, "Imported"),
@@ -420,6 +423,7 @@ def create_app(database, key, password_hash, dojo, fingerprint_key):
     coverage.install(app)
     workspace.install(app)
     results.install(app)
+    activity.install(app, dojo)
     return app
 
 

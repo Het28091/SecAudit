@@ -16,6 +16,33 @@ ACTIONS = {"Mark fixed": "Fixed", "Accept risk": "Risk accepted",
            "False positive": "False positive", "Reopen": "Open"}
 TOOLS = {"nmap": "Nmap", "semgrep": "Semgrep", "trivy": "Trivy",
          "gitleaks": "Gitleaks", "zap": "ZAP", "nuclei": "Nuclei"}
+SERVICES = {
+    "http": "HTTP serves web pages and application requests.",
+    "https": "HTTPS carries web requests over an encrypted connection.",
+    "ssh": "SSH provides encrypted remote administration.",
+    "smtp": "SMTP transfers outgoing email.",
+    "domain": "DNS translates names into network addresses.",
+    "ftp": "FTP transfers files between systems.",
+    "imap": "IMAP synchronizes mailboxes across devices.",
+    "pop3": "POP3 downloads messages from a mail server.",
+    "ntp": "NTP synchronizes system clocks.",
+}
+
+
+def service_detail(asset, port, evidence):
+    name = evidence.get("reported_services", {}).get(port)
+    title = "Unknown service"
+    message = "This port was reported open. The report does not reliably identify the service."
+    if name in SERVICES:
+        label = "DNS" if name == "domain" else name.upper()
+        if port in evidence.get("confident_services", []):
+            title = label + " service"
+            message = "Nmap reported " + label + ". " + SERVICES[name]
+        else:
+            message = "Nmap suggested " + label + " (uncertain). " + SERVICES[name]
+    if asset.startswith("127."):
+        message += " This loopback scan does not show whether other computers can reach the service."
+    return title + " · Open port " + port, message
 
 
 def legacy_ports(meta, key):
@@ -38,12 +65,13 @@ def legacy_ports(meta, key):
 def records(meta, key):
     kind = meta["tool"].lower()
     if kind == "nmap":
+        by_asset = {e["asset"]: e for e in meta.get("evidence", [])}
         for host in meta["open_ports"]:
             for port in host["ports"]:
                 loc = host["asset"] + " · " + port
+                title, message = service_detail(host["asset"], port, by_asset.get(host["asset"], {}))
                 yield fingerprint(key, "port", loc.encode()), dict(
-                    name="Open port " + port, path=loc, severity="Info",
-                    message="The port was reported open. This alone does not establish a vulnerability.",
+                    name=title, path=loc, severity="Info", message=message,
                     fix="Check whether the service is required and approved for this host.")
         return
     details = meta.get("details", [])
@@ -63,6 +91,10 @@ def records(meta, key):
         index = obs["index"]
         if index < len(details):
             detail = details[index].copy()
+            titles = meta.get("titles", [])
+            if index < len(titles) and titles[index]:
+                detail["name"] = titles[index]
+            detail["source"] = kind.split("-")[0]
             if index < len(locations):
                 detail["asset"] = locations[index]
             yield obs["identity"], detail
@@ -82,8 +114,17 @@ def describe(item):
     fix = item.get("solution") or item.get("fix")
     if item.get("FixedVersion"):
         fix = "Fixed version: " + item["FixedVersion"]
+    if not fix or fix == MASK:
+        fix = {
+            "semgrep": "Review the highlighted line with the code owner and add a regression test.",
+            "trivy": "Check the package advisory for a supported update." if item.get("PkgName")
+                     else "Compare the listed configuration with the approved baseline.",
+            "gitleaks": "Ask the credential owner to verify the match and rotate any exposed credential.",
+            "zap": "Ask the application owner to review the reported path against the alert guidance.",
+            "nuclei": "Compare the reported path with the template guidance before changing the application.",
+        }.get(item.get("source"), "Ask the asset owner to verify this report entry.")
     return dict(name=name, location=path, severity=level if level in LEVELS else "Unknown",
-                fix=fix or "No fix supplied. Review the original advisory.",
+                fix=fix, rule=item.get("rule") or item.get("VulnerabilityID") or item.get("ID"),
                 message=item.get("message") or "", reference=item.get("reference", ""))
 
 

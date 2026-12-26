@@ -109,7 +109,13 @@ def install(app):
         project = lookup(selected if selected is not None else projects[0]["id"]) if projects else None
         if not project and selected is not None:
             abort(404)
-        return render_template("home.html", projects=projects, project=project,
+        retry = None
+        if project and request.args.get("view") == "upload":
+            row = g.db.execute("SELECT metadata FROM uploads WHERE project=? AND state='RetryReady'",
+                               (project["id"],)).fetchone()
+            if row:
+                retry = json.loads(row["metadata"])
+        return render_template("home.html", projects=projects, project=project, retry=retry,
                                policy=json.loads(project["policy"]) if project else None,
                                **(overview(project["id"]) if project else {}))
 

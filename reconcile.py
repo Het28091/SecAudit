@@ -87,6 +87,8 @@ def inspect(dojo, db, uid, state=None):
     if (len(tests) == 1 and tests[0]["count"] == expected and expected and
             tests[0]["identified"] and info["tool"].lower() != "nmap"):
         actions.append("link")
+    if len(tests) > 1 or (row["test"] and not tests):
+        actions = []
     if any(test["count"] for test in tests):
         actions = ["link"] if "link" in actions else []
     if row["state"] == "RetryReady" and not state:

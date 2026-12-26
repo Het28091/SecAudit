@@ -125,6 +125,7 @@ def sanitize(raw, scope):
     rejected = []
     checked = {}
     services = {}
+    confident = {}
     for index, host in enumerate(root.findall("host"), 1):
         if index > 1000:
             raise ValueError
@@ -147,6 +148,8 @@ def sanitize(raw, scope):
                     continue
                 label = str(int(port.get("portid"))) + "/" + port.get("protocol")
                 services.setdefault(asset, {})[label] = service.get("name")
+                if service.get("method") == "probed" and service.get("conf") == "10":
+                    confident.setdefault(asset, []).append(label)
     version = root.get("version", "")
     # Retain only the run outcome and time, never arguments or error text.
     finishes = root.findall("runstats/finished")
@@ -166,7 +169,7 @@ def sanitize(raw, scope):
                         for h in hosts))
     return ET.tostring(out), {
         "checked_ports": {asset: sorted(ports) for asset, ports in checked.items()},
-        "reported_services": services,
+        "reported_services": services, "confident_services": confident,
         "run": {"outcome": outcome, "ended": ended, "start": start, "hosts_complete": complete},
         "tool": "Nmap", "version": version if re.fullmatch(r"\d{1,3}\.\d{1,3}", version) else None,
         "scan_time": timestamp, "accepted": len(out), "excluded": rejected,

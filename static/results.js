@@ -15,6 +15,7 @@ if (el('filters')) {
 const decision = el('decision');
 if (decision) {
   const action = el('action');
+  action.value='';
   action.onchange = () => {
     el('reasonLabel').textContent=action.value==='Mark fixed'?'Evidence of the fix':'Reason for this decision';
     el('priorityField').hidden=action.value!=='Override priority';
