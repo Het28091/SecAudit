@@ -40,6 +40,8 @@ if (el('login')) {
   };
 } else {
   el('logout').onclick = () => send('/logout', {}, document, el('logout'));
+}
+if (el('project')) {
   if (el('switch')) el('switch').onchange = event => location.assign('/?project=' + event.target.value + (el('upload') ? '&view=upload' : ''));
   const dialog = document.querySelector('dialog');
   const form = el('project');

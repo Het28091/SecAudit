@@ -201,6 +201,9 @@ def review(kind, raw, scope, key, root=None, known=(), latest=None):
             destination = excluded if issue["reason"] in ("Explicit exclusion", "Outside allowed scope") else rejected
             destination.append(issue)
         rows = split_clean(kind, payload)
+        info["open_ports"] = [{"asset": host.find("address").get("addr"),
+                               "ports": [p.get("portid") + "/" + p.get("protocol")
+                                         for p in host.findall("ports/port")]} for host in rows]
     else:
         rows = []
         try:
@@ -264,6 +267,10 @@ def review(kind, raw, scope, key, root=None, known=(), latest=None):
                 record_tags=tags, observations=revisions)
     if kind != "nmap":
         info.update(schema=2, details=snapshot(kind, combine(kind, rows)) if rows else [])
+        if kind.startswith("nuclei-") or kind == "zap-xml":
+            from urllib.parse import urlsplit
+            info["locations"] = [urlsplit(row.get("name") if kind == "zap-xml"
+                                          else row["matched-at"]).netloc for row in rows]
     info["evidence"] = observations(kind, rows, info)
     info.pop("checked_ports", None)
     services = info.pop("reported_services", {})

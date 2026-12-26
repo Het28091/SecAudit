@@ -199,3 +199,13 @@ Additional compatibility corpus from DefectDojo/django-DefectDojo 3.6.200 under 
 | ZAP zap_2.16.1_with_req_resp and dvwa_baseline_dojo | 23 | 0 | 0 |
 
 Semgrep's LOW records now pass. Trivy issue_14136 contains parent traversal in a target path. Nuclei issue 3524 fails hostname validation. Additional Nuclei fixtures include non-HTTP records and hostnames outside the supported syntax. These limits remain in force. Detection alone does not establish record compatibility. Stage 3B remains pending owner review.
+
+## Stage 3C · Results and local owner decisions
+
+Source 7b5a887 on codex/stage-3c-results. Stage 3B was accepted and merged at 1b2d1c0. Stage 3C awaits owner review.
+
+* Windows Python 3.14, 82 unit tests passed. Initial new tests exposed unclosed test connections and an invalid assertion in the negative case. Both test issues were fixed. Tests cover confirmation, input restrictions, stale decisions, reversal, priorities, repeated observations, incomplete legacy evidence, project separation, pagination and filtering.
+* All three Chromium suites passed (160.0.8195.19). An isolated test copy used port 38491 for the application and scripts while 8090 remained in use. browser_3c.py uses synthetic data and a simulated destination. Screenshots 01-success, 02-results, 03-review and 04-mobile were retained locally. One accepted host and five returned findings linked to five rows. A changed finding retained Fixed with a review flag and was reopened explicitly.
+* Live integration used a restricted GET-only adapter against real DefectDojo and an isolated temporary SecAudit database with one existing synthetic Semgrep observation. Open → Fixed → Undo → Open. Two events retained in the test database during the check. Each run used nine GETs, zero remote writes. Count, finding ID, active, verified, false positive, risk accepted, severity and mitigation fields matched at all three points. Repeated on the final build. No live workspace mutation or additional privileges.
+* A network-disabled Docker check used a read-only source volume and an in-memory filesystem copy for schema initialization. Home and Results rendered across all existing projects and the aggregate. The latest historical Nmap import displayed five local observations. An older mixed-port synthetic report could not establish open ports from its stored proof and was flagged.
+* pip check, pip-audit, node --check for all three scripts, Docker build, Compose configuration and diff checks passed. No deployment, 3D work or merge. Back up the local database including finding_events and the original fingerprint key. Restore testing remains in Stage 5.

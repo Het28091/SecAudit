@@ -7,8 +7,9 @@
 <nav aria-label="Workspace"><p class="eyebrow">WORKSPACE</p>
 <a href="{{ '/?project=' ~ project.id if project else '/' }}" {% if not uploading %}aria-current="page"{% endif %}><small>01</small> Home</a>
 {% if project %}<a href="/?project={{project.id}}&amp;view=upload" {% if uploading %}aria-current="page"{% endif %}><small>02</small>Upload</a>{% endif %}
-{% for label in ['Results','Coverage','History','Settings'] %}
-<span aria-disabled="true"><small>0{{ loop.index+2 }}</small>{{ label }}</span>
+<a href="/results{% if project %}?project={{project.id}}{% endif %}"><small>03</small>Results</a>
+{% for label in ['Coverage','History','Settings'] %}
+<span aria-disabled="true"><small>0{{ loop.index+3 }}</small>{{ label }}</span>
 {% endfor %}<small>More sections coming soon</small></nav>
 <div class="account"><small>LOCAL WORKSPACE</small>Owner account</div></aside>
 <div class="main">
@@ -32,8 +33,10 @@
 {% for title,n,note in [('Reported issues',total,'With local revision details'),('Not tested',counts['Not tested'],'No check recorded'),('Other gaps',counts['Unknown']+counts['Partial']+counts['Failed'], '%d unknown · %d partial · %d failed'|format(counts['Unknown'],counts['Partial'],counts['Failed']))] %}
 <article class="panel"><h2>{{title}}</h2><strong>{{n}}</strong><small>{{note}}</small></article>
 {% endfor %}</section>
-<section class="dashboard"><article class="panel"><h2>Review first</h2>
-<p>Latest local reports, ordered by severity. Current status may differ in DefectDojo.</p>
+<section class="dashboard"><article class="panel"><div class="row"><h2>Review first</h2><a class="backlink" href="/results?project={{project.id}}">View results →</a></div>
+<p>Latest local reports, ordered by review need and priority. Status may differ in DefectDojo.</p>
+{% if reviews %}<p><a class="backlink" href="/results?project={{project.id}}&amp;review=1">{{reviews}} reported again · Review decisions →</a></p>{% endif %}
+{% if incomplete %}<p>Some older imports lack verifiable local details.</p>{% endif %}
 {% for level,name,location,tool in issues %}
 <div class="issue"><b class="badge {{level}}">{{level|capitalize}}</b><div><b>{{name}}</b><small>{{tool|capitalize}} &nbsp; / &nbsp; {{location}}</small></div></div>
 {% else %}<div class="empty">No local finding details yet.<small>This does not mean every check passed.</small></div>{% endfor %}
