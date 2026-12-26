@@ -50,6 +50,7 @@ class Recovery(unittest.TestCase):
     def test_retry_once(self):
         self.interrupt()
         self.assertEqual(self.resolve("retry").json["state"],"RetryReady")
+        self.assertIn(b'/projects/1/uploads/1/reimport',self.get("/?project=1&view=upload").data)
         self.assertEqual(self.submit("semgrep",self.raw,1).status_code,409)
         self.server.replies = self.remote()
         self.successful_delta()
@@ -74,8 +75,20 @@ class Recovery(unittest.TestCase):
     def test_response_lost_link_no_write(self):
         self.interrupt()
         self.assertEqual(self.resolve("link",1).json["state"],"Imported")
+        history = self.get("/history?project=1&upload=2").data
+        self.assertIn(b"Linked to existing test", history)
+        self.assertIn(b"<small>Findings</small>1", history)
         self.assertEqual(sum(bool(data) for _,data,_ in self.server.calls),2)
         self.assertEqual(self.get("/uploads").json["uploads"][0],self.before)
+
+    def test_multiple_empty_candidates_cannot_be_resolved(self):
+        self.interrupt()
+        remote = self.remote()
+        page = remote[0][1]
+        page["results"].append(dict(page["results"][0], id=13))
+        page["count"] = 2
+        self.server.replies = remote + [remote[1]]
+        self.assertEqual(self.get("/uploads/2/reconcile").json["actions"], [])
 
     def test_stale_evidence_fails_closed(self):
         self.interrupt()

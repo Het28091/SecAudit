@@ -72,3 +72,21 @@ button:disabled{cursor:default;opacity:.55}
 #success .metrics{grid-template-columns:1fr 1fr}#success a{display:inline-block;margin-right:14px}
 @media(max-width:950px){.bands{grid-template-columns:repeat(3,1fr)}.results .dashboard{grid-template-columns:minmax(0,1fr)}.editor{grid-row:1}}
 @media(max-width:650px){.bands a{padding:9px}.finding{grid-template-columns:repeat(3,1fr)}.finding>span:first-child{grid-column:1/-1}.finding>b{display:none}#success .metrics{grid-template-columns:1fr}}
+
+.activity{overflow-wrap:anywhere}.activity .listing,.chooser{margin-top:22px}
+.bands.coverage{grid-template-columns:repeat(5,minmax(0,1fr))}
+.coverage a:nth-child(1){border-color:var(--edge);border-top-color:#41ad99}
+.coverage a:nth-child(3){border-top-color:#cc484e}.coverage a:nth-child(4){border-top-color:#e5b44f}
+.chooser a,.entry{border-top:1px solid var(--edge)}.chooser a{padding:14px}
+.entry:first-of-type{margin-top:16px}
+.entry summary{display:grid;align-items:center;gap:12px;list-style:none;cursor:pointer;padding:18px 4px;font-size:14px}
+.historyRow{grid-template-columns:1.5fr 1fr 1fr 1fr 1.2fr 18px}
+.coverageRow{grid-template-columns:2fr 1.3fr 1.5fr 1fr 18px}
+.entry summary:hover,.entry[open] summary{background:var(--tint)}
+.entry[open] .expand{transform:rotate(45deg)}.expand{font-size:22px;color:var(--green)}
+.badge.neutral{background:var(--edge);color:var(--muted)}
+.extra{background:var(--bg);padding:20px;margin-bottom:14px;border-radius:0 0 12px 12px}
+.extra h2{font-size:16px}.extra p,.extra button,.extra .check,.extra small{margin:12px 0}
+.extra select{margin-left:12px}.extra form{max-width:560px}
+@media(max-width:950px){aside nav{display:flex;flex-wrap:wrap;gap:5px}aside nav a{padding:7px;font-size:14px}aside nav span,aside nav small,aside nav p{display:none}aside{gap:10px}}
+@media(max-width:720px){.entry summary{grid-template-columns:repeat(2,minmax(0,1fr))}.bands.coverage{grid-template-columns:repeat(2,1fr)}.extra select{margin:6px 0;max-width:100%}.entry .badge{display:inline-block}}

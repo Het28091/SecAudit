@@ -1,0 +1,8 @@
+<aside>{{ brand() }}
+<nav aria-label="Workspace"><p class="eyebrow">WORKSPACE</p>
+{% set suffix = '?project=' ~ pid if pid else '' %}
+{% for key,label,path in [('home','Home','/' ~ suffix),('upload','Upload','/' ~ suffix ~ '&view=upload' if pid else '/choose-project'),('results','Results','/results' ~ suffix),('coverage','Coverage','/coverage' ~ suffix),('history','History','/history' ~ suffix)] %}
+<a href="{{path}}" {% if view==key or (view=='choose-project' and key=='upload') %}aria-current="page"{% endif %}><small>0{{loop.index}}</small>{{label}}</a>
+{% endfor %}
+<span aria-disabled="true"><small>06</small>Settings</span></nav>
+<div class="account"><small>LOCAL WORKSPACE</small>Owner account</div></aside>

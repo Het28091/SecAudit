@@ -193,6 +193,25 @@ def identity(kind, item):
     return None
 
 
+def report_title(kind, unit):
+    from local_fields import LocalFields, MASK
+    if kind == "semgrep":
+        extra = parse_json(unit)["results"][0]["extra"]
+        value = extra.get("title") or extra.get("metadata", {}).get("title")
+    elif kind == "trivy":
+        target = parse_json(unit)["Results"][0]
+        value = (target.get("Vulnerabilities") or target.get("Misconfigurations") or [{}])[0].get("Title")
+    else:
+        return None
+    if isinstance(value, str) and len(value) <= 160:
+        try:
+            clean = LocalFields().text(value, prose=True)
+            if MASK not in clean and clean == value.strip():
+                return clean
+        except ValueError:
+            pass
+
+
 def review(kind, raw, scope, key, root=None, known=(), latest=None):
     excluded, rejected = [], []
     if kind == "nmap":
@@ -205,7 +224,7 @@ def review(kind, raw, scope, key, root=None, known=(), latest=None):
                                "ports": [p.get("portid") + "/" + p.get("protocol")
                                          for p in host.findall("ports/port")]} for host in rows]
     else:
-        rows = []
+        rows, titles = [], []
         try:
             for index, unit in enumerate(records(kind, raw), 1):
                 if index > 10000:
@@ -215,6 +234,8 @@ def review(kind, raw, scope, key, root=None, known=(), latest=None):
                     continue
                 try:
                     data, meta = prepare(kind, unit, scope, key, root)
+                    if kind in ("semgrep", "trivy"):
+                        titles.append(report_title(kind, unit))
                     rows.extend(meta["hosts"] if data is None else split_clean(kind, data))
                 except Excluded as exc:
                     excluded.append({"record": index, "reason": str(exc)})
@@ -226,6 +247,8 @@ def review(kind, raw, scope, key, root=None, known=(), latest=None):
         if not rows and not excluded and not rejected and not raw.strip():
             raise ValueError
         info = {"tool": kind, **provenance(kind, raw)}
+        if any(titles):
+            info["titles"] = titles
         payload = None
     info.update(accepted=len(rows), excluded=excluded, rejected=rejected)
     if kind.startswith("subfinder"):
@@ -274,7 +297,9 @@ def review(kind, raw, scope, key, root=None, known=(), latest=None):
     info["evidence"] = observations(kind, rows, info)
     info.pop("checked_ports", None)
     services = info.pop("reported_services", {})
+    confident = info.pop("confident_services", {})
     for entry in info["evidence"]:
         if entry["asset"] in services:
             entry["reported_services"] = services[entry["asset"]]
+            entry["confident_services"] = confident.get(entry["asset"], [])
     return combine(kind, new, payload), info

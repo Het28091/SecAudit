@@ -1,11 +1,12 @@
 <script src="/static/upload.js" defer></script>
-<section id="upload" data-endpoint="{{url_for('upload',pid=project.id)}}">
+<section id="upload" data-endpoint="{{url_for('upload',pid=project.id,source=retry.get('reimport_of') if retry else none)}}">
 <div class="row"><div><p class="eyebrow">UPLOAD &nbsp; / &nbsp; {{project.name}}</p>
 <h1 id="headingUpload">Choose a report</h1></div>
 <a class="backlink" href="/?project={{project.id}}">Back to Home</a></div>
 <p class="subtitle" id="steps">1 &nbsp; Choose file &nbsp; / &nbsp; 2 &nbsp; Review records &nbsp; / &nbsp; 3 &nbsp; Confirm</p>
 <div role="alert" id="problem"></div>
-{% if pending %}<div class="notice">An earlier import needs review. Resolve it before sending any new report.</div>{% endif %}
+{% if retry %}<div class="notice">Retry prepared. Choose the original report and review its preview before sending.</div>
+{% elif pending %}<div class="notice">An earlier import needs review. <a class="backlink" href="/history?project={{project.id}}">Check its history →</a></div>{% endif %}
 <article class="panel" id="drop">
 <div><h2 id="fileTitle">Drop one report here</h2>
 <p id="format">Up to 2 MB. The file is checked locally before import.</p></div>

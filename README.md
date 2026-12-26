@@ -251,3 +251,27 @@ New Nmap imports retain the explicitly open port list separately from checked sc
 
 * 3E includes Settings, hiding and restoring test projects, a documented password reset, and both the coverage summary and unresolved imports on page one of every report, including zero counts.
 * Nuclei compatibility remains a separate backlog item. No additional protocols or relaxed scope rules are included in 3C.
+
+## Stage 3D · Windows controls, coverage and history
+
+For an existing configured Windows installation, open PowerShell in the project directory.
+
+~~~powershell
+.\Start-SecAudit.ps1
+~~~
+
+Open http://127.0.0.1:8090/ after the ready message. The script starts Docker Desktop and the existing Compose services without recreating containers. It does not upgrade a previously built app. Keep the existing private configuration and volumes. If 8080 is blocked, close the conflicting application or resolve the local port reservation before retrying. DefectDojo remains on loopback 8080 and SecAudit on loopback 8090.
+
+Finish imports first and save work in other applications. The stop script stops SecAudit, Docker Desktop and WSL. It checks for unrelated running containers and distributions before shutdown. Close other workloads yourself first. Neither script removes containers, volumes or reports. Both expect Windows PowerShell, a local desktop-linux Docker context, and Docker Desktop with the desktop CLI.
+
+~~~powershell
+.\Stop-SecAudit.ps1
+~~~
+
+Coverage shows the latest local report per recorded asset and tool. Totals cover the selected project set before filters. Records expire 30 days after completion. A missing completion time, an unresolved import or missing attribution can produce Unknown. Expand a row to see the reason and exact checks. Confirmed by you means the owner supplied the finish time for the displayed checks. This does not replace the original evidence. The connection indicator reads only the local DefectDojo product endpoint. Coverage and History remain usable offline.
+
+History retains older imports. A dash indicates an unavailable count. The accepted record count is distinct from DefectDojo findings. New imports retain the returned count. For a recovered link the count is taken from the verified reconciliation snapshot. The history preview shows up to 20 retained assets or older detail rows, with links to Results where local identities are available. Trivy creation time is labelled separately from scan time.
+
+For an Unconfirmed attempt, expand the History row and choose Check DefectDojo. Wait for processing to finish. SecAudit rechecks the signed evidence before accepting a decision. Link existing test saves the association without resending. Prepare retry requires the original file, a new preview and confirmation. Set aside preserves the local record without changing the destination. Conflicting evidence blocks recovery. Nmap host counts cannot prove a matching finding count. If no action is available, retain the record for manual review.
+
+Service explanations use a small built-in dictionary and make no network requests. Only an allowlisted Nmap service reported as probed with confidence 10 receives a service title. Unknown service includes any uncertain reported label as a suggestion. Loopback results cannot establish network exposure. New Semgrep and Trivy imports retain supported redacted title fields locally. The original rule reference remains in the detail view. Older reports cannot recover discarded titles.

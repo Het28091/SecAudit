@@ -76,7 +76,7 @@ def summary(info, state):
     return classify(info, state, time.time())[0] if info.get("evidence") else "Unknown"
 
 
-def coverage_matrix(pid):
+def coverage_matrix(pid, *, for_display=False):
     project = g.db.execute("SELECT policy FROM projects WHERE id=?", (pid,)).fetchone()
     if not project:
         abort(404)
@@ -109,6 +109,9 @@ def coverage_matrix(pid):
             asset, tool = entry["asset"], entry["tool"]
             assets.add(asset)
             latest[asset, tool] = dict(entry, upload=row["id"], state=row["state"])
+            if for_display:
+                latest[asset, tool]["can_confirm"] = not any(
+                    info.get(k) for k in ("run","excluded","rejected"))
     for row in g.db.execute("SELECT * FROM attestations WHERE project=? ORDER BY id", (pid,)):
         key = row["asset"], row["tool"]
         current = latest.get(key)

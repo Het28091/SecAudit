@@ -127,7 +127,7 @@ class ResultsTests(unittest.TestCase):
         raw = NMAP_FULL.replace(b"</ports>", b'<port protocol="tcp" portid="80"><state state="closed"/></port></ports>')
         self.upload(raw)
         row, = self.rows()
-        self.assertEqual(row["name"], "Open port 443/tcp")
+        self.assertEqual(row["name"], "HTTPS service · Open port 443/tcp")
         self.decide(row,"Mark fixed")
         self.upload(NMAP_FULL)
         self.assertTrue(self.rows()[0]["review"])
@@ -151,3 +151,57 @@ class ResultsTests(unittest.TestCase):
         self.assertEqual(self.get("/results").data.count(b'class="finding"'),20)
         self.assertEqual(self.get("/results?page=2").data.count(b'class="finding"'),10)
         self.assertEqual(self.get("/results?severity=Medium&q=forms%2F4").data.count(b'class="finding"'),1)
+
+    def test_legacy_history_is_local_and_explicit(self):
+        with closing(sqlite3.connect(self.path)) as db, db:
+            for tool in ("Nmap","semgrep","subfinder-txt"):
+                db.execute("INSERT INTO uploads(project,metadata,state) VALUES(1,?,?)",
+                    (json.dumps(dict(tool=tool,accepted=5)), "Inventory" if tool.startswith("sub") else "Imported"))
+        self.dojo.reset_mock()
+        page = self.get("/history?project=1&tool=Nmap").data
+        self.assertIn(b"Limited detail", page)
+        self.assertIn(b"Accepted 5", page)
+        self.assertIn(b"original open ports cannot be verified", page)
+        self.assertIn(b"count was not saved", page)
+        self.assertIn(b"older import",self.get("/coverage").data)
+        self.assertEqual(self.dojo.method_calls, [])
+        self.post("/logout")
+        for path in ("/history","/coverage","/connection","/choose-project"):
+            self.assertEqual(self.get(path).status_code,401)
+
+    def test_titles_are_local_and_sanitized(self):
+        extra = self.source["results"][0]["extra"]
+        extra["metadata"]["title"] = "Form length check"
+        self.upload()
+        self.assertEqual(self.rows()[0]["name"], "Form length check")
+        self.assertNotIn(b"Form length check", self.dojo.send.call_args.args[1])
+        self.assertIn("regression test",self.rows()[0]["fix"])
+        extra["metadata"]["title"] = "token=FAKE_PRIVATE_VALUE"
+        self.upload()
+        self.assertNotIn(b"FAKE_PRIVATE_VALUE", self.path.read_bytes())
+        self.assertNotIn(b"FAKE_PRIVATE_VALUE", self.get("/results").data)
+
+    def test_uncertain_service_and_loopback(self):
+        from results import service_detail
+        title,message = service_detail("127.0.0.1","443/tcp",{"reported_services":{"443/tcp":"https"}})
+        self.assertIn("Unknown service", title)
+        self.assertIn("HTTPS (uncertain)", message)
+        self.assertIn("loopback",message)
+        self.upload(NMAP_FULL.replace(b'name="https"', b'name="PRIVATE_BANNER"'))
+        self.dojo.reset_mock()
+        self.assertIn("Unknown service",self.rows()[0]["name"])
+        self.assertNotIn(b"PRIVATE_BANNER",self.get("/results").data)
+        self.assertFalse(self.dojo.method_calls)
+
+    def test_offline_and_test_project_isolation(self):
+        from dojo import DojoError
+        self.upload()
+        self.post("/projects", **{**PROJECT, "name":"Lab", "engagement":10, "test":True})
+        self.dojo.request.return_value = {"id":10}
+        self.upload(pid=2)
+        self.dojo.project_product.side_effect = DojoError
+        self.assertFalse(self.get("/connection").json["connected"])
+        self.assertEqual(self.get("/history").data.count(b'class="entry"'),1)
+        self.assertEqual(self.get("/history?project=2").data.count(b'class="entry"'),1)
+        self.assertIn(b"does not prove the run finished",self.get("/coverage").data)
+        self.assertIn(b"Choose a project",self.get("/choose-project").data)

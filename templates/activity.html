@@ -1,0 +1,93 @@
+{% extends "base.html" %}
+{% set coverage = view=='coverage' %}
+{% set picker = view=='choose-project' %}
+{% block title %}{{'Upload' if picker else view|title}}{% endblock %}
+{% block body %}
+<script src="/static/activity.js" defer></script>
+<div class="layout">{% include "navigation.html" %}
+<div class="main"><header>
+{% if not picker %}<label class="switch">Project<select id="scopeSelect"><option value="">All projects</option>
+{% for p in projects %}<option value="{{p.id}}" {{'selected' if pid==p.id}}>{{p.name}}{{' · Test' if p.test}}</option>{% endfor %}</select></label>{% endif %}
+{{theme()}}<button class="quiet" id="logout">Sign out</button></header>
+<main class="content activity">
+{% if picker %}
+<p class="eyebrow">UPLOAD</p><h1>Choose a project</h1>
+<p class="subtitle">The project determines which records can be imported. Choose one before selecting a report.</p>
+<div class="panel chooser">{% for p in projects %}<a class="backlink row" href="/?project={{p.id}}&amp;view=upload">{{p.name}}{{' · Test' if p.test}}<span>Upload →</span></a>
+{% else %}<a class="backlink" href="/">Create a project on Home →</a>{% endfor %}</div>
+{% else %}
+<p class="eyebrow">{{'ASSETS AND CHECKS' if coverage else 'REPORT IMPORTS'}}</p>
+<h1>{{view|title}}</h1>
+<p class="subtitle">{% if coverage %}Totals include all tools before filters. Checks are current for 30 days from completion. Tested covers only the checks listed, never the safety of an asset.{% else %}Import dates use UTC. Accepted records may produce several findings. A dash means the count is unavailable.{% endif %}
+{{' Test projects are excluded.' if not pid}}</p>
+<div id="offline" class="notice" hidden>DefectDojo is unavailable. Local records are unchanged. Reconnect before checking an interrupted import.</div>
+{% if coverage %}
+<section class="bands coverage" aria-label="All checks before filters">{% for state in states %}<a class="panel" href="{{link(status=state,page=None)}}"><small>{{state}}</small><strong>{{counts[state]}}</strong></a>{% endfor %}</section>
+{% if legacy %}<p>{{legacy}} older {{'import lacks' if legacy==1 else 'imports lack'}} asset evidence. <a href="/history{{'?project=' ~ pid if pid}}" class="backlink">View retained records →</a></p>{% endif %}
+{% elif counts['Unconfirmed'] or counts['RetryReady'] %}
+{% set pending = counts['Unconfirmed'] + counts['RetryReady'] %}<div class="notice"><b>{{pending}} {{'import needs' if pending==1 else 'imports need'}} attention</b> · <a class="backlink" href="{{link(status='Unconfirmed' if counts['Unconfirmed'] else 'RetryReady',tool=None,q=None,date=None,page=None,upload=None)}}">Review imports →</a></div>
+{% endif %}
+<section class="panel listing">
+<form id="filters"><input name="q" aria-label="Search" value="{{request.args.get('q','')}}" placeholder="{{'Asset or project' if coverage else 'Project or tool'}}">
+{% for key,choices in [('tool',tools),('status',states)] %}<select name="{{key}}" aria-label="{{key|title}}"><option value="">All {{'tools' if key=='tool' else 'statuses'}}</option>
+{% for choice in choices %}<option {{'selected' if request.args.get(key)==choice}}>{{choice}}</option>{% endfor %}</select>{% endfor %}
+{% if not coverage %}<input type="date" aria-label="Import date" name="date" value="{{request.args.get('date','')}}">{% endif %}
+<button>Apply</button></form>
+<div class="row"><small>{{total}} {{'entry' if total==1 else 'entries'}} · Page {{page}} of {{pages}}</small><a class="backlink" href="/{{view}}{{'?project=' ~ pid if pid}}">Clear filters</a></div>
+{% for r in rows %}
+{% set state = r.status if coverage else r.state %}
+<details class="entry" {% if request.args.get('upload') %}open{% endif %}>
+<summary class="{{'coverageRow' if coverage else 'historyRow'}}">
+<span><b>{{r.asset if coverage else r.tool}}</b><small>{{r.project}}</small></span>
+{% if coverage %}
+<span>{{r.tool}}<small>{{'Confirmed by you' if r.manual else 'Report' if r.upload else 'No linked report'}}</small></span>
+<span><small>Finished</small>{{r.when if r.upload else '—'}}</span>
+{% else %}
+<span>{{r.created[:10]}}<small>{{r.created[11:]}} UTC</small></span>
+<span><small>Accepted</small>{{r.accepted if r.accepted!=none else '—'}}</span>
+<span><small>Findings</small>{{r.returned if r.returned!=none else '—'}}</span>
+{% endif %}
+<span><b class="badge {{'high' if state in ['Failed','Unconfirmed'] else 'medium' if state in ['Partial','Unknown','RetryReady'] else 'neutral' if state=='Not tested'}}">{{state}}</b>
+{% if not coverage and r.notes %}<small>Limited detail</small>{% endif %}</span><b class="expand">+</b></summary>
+<div class="extra">
+{% if coverage %}
+<h2>{{r.explanation}}</h2>
+{% if r.scope %}<p>Recorded checks</p><ul>{% for label in r.scope %}<li>{{label}}</li>{% endfor %}</ul>{% endif %}
+{% if r.manual %}<p>Confirmed by you · Original report status {{r.report_status}}</p>{% endif %}
+{% if r.upload %}<a class="backlink" href="/history?project={{r.pid}}&amp;upload={{r.upload}}">View import →</a>{% endif %}
+{% if r.eligible %}
+<form class="attest" data-id="{{r.upload}}" data-asset="{{r.asset}}" data-scope="{{r.scope|tojson|forceescape}}">
+<label>When did the checks finish? (local time)<input type="datetime-local" required></label>
+<label class="check"><input type="checkbox" required>I personally confirm completion of only the listed checks.</label>
+<button>Save local confirmation</button><p role="alert"></p></form>
+{% endif %}
+{% else %}
+<h2>What was saved</h2>
+<p>Recorded {{r.created}} UTC · {{r.time_label}} {{r.scan or 'unknown'}}</p>
+{% if r.state=='RetryReady' %}<p>The original report is required. Open its preview below and confirm only after checking the counts.</p>{% endif %}
+<p>Accepted {{r.accepted if r.accepted!=none else '—'}} · Excluded {{r.excluded if r.excluded!=none else '—'}} · Rejected {{r.rejected if r.rejected!=none else '—'}}</p>
+{% for note in r.notes %}<p>{{note}}</p>{% endfor %}
+{% if r.hosts %}<p>Inventory only · {{r.hosts|join(', ')}}</p>{% endif %}
+{% for e in r.evidence[:20] %}<p>{{e.asset}} · {{e.scope|join(', ')}}</p>{% endfor %}
+{% if r.evidence|length>20 %}<p>Showing the first 20 assets.</p>{% endif %}
+{% if r.results %}<p><a class="backlink" href="/results?project={{r.pid}}&amp;upload={{r.id}}">View findings and revisions →</a></p>
+{% elif r.details and r.state=='Imported' %}<p>Saved report details are available below. They cannot be linked reliably to later revisions.</p>
+{% for d in r.details[:20] %}<p>{{d.name or d.rule or d.VulnerabilityID or d.ID}} · {{d.path or d.target or d.paths|join(', ')}} · {{d.severity or d.Severity or 'Unknown severity'}}</p>{% endfor %}
+{% if r.details|length>20 %}<p>Showing the first 20 saved entries.</p>{% endif %}{% endif %}
+{% for e in r.events %}<p>{{e.created}} UTC · {{ {'link':'Linked to existing test','retry':'Retry prepared','discard':'Attempt set aside'}.get(e.action) }}</p>{% endfor %}
+{% if r.state in ['Unconfirmed','RetryReady'] %}
+<section class="recovery" data-id="{{r.id}}" data-project="{{r.pid}}">
+<p>Check what arrived before taking action. This check sends no report.</p>
+<button class="inspect quiet">Check DefectDojo</button>
+{% if r.state=='RetryReady' %}<a class="backlink" href="/?project={{r.pid}}&amp;view=upload">Preview original report again →</a>{% endif %}
+<p class="response" role="status"></p>
+<form hidden><label>Next step<select required><option value="">Choose an action</option></select></label>
+<label class="check"><input required type="checkbox">I verified that processing finished and confirm this local action.</label>
+<button>Confirm action</button><small>Link keeps the received findings. Prepare retry requires a fresh preview and confirmation. Set aside retains the record without changing DefectDojo.</small></form>
+</section>{% endif %}
+{% endif %}
+</div></details>
+{% else %}<p class="empty">No matching entries. This does not establish safety.</p>{% endfor %}
+<div class="row">{% if page>1 %}<a class="backlink" href="{{link(page=page-1)}}">← Previous</a>{% endif %}{% if page<pages %}<a class="backlink" href="{{link(page=page+1)}}">Next →</a>{% endif %}</div>
+</section>{% endif %}
+</main></div></div>{% endblock %}

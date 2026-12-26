@@ -4,13 +4,7 @@
 <script src="/static/results.js" defer></script>
 {% set home = '/?project=' ~ pid if pid else '/' %}
 <div class="layout">
-<aside>{{ brand() }}
-<nav aria-label="Workspace"><p class="eyebrow">WORKSPACE</p>
-<a href="{{home}}"><small>01</small>Home</a>
-{% if pid %}<a href="{{home}}&amp;view=upload"><small>02</small>Upload</a>{% endif %}
-<a aria-current="page" href="/results"><small>03</small>Results</a>
-{% for name in ['Coverage','History','Settings'] %}<span aria-disabled="true"><small>0{{loop.index+3}}</small>{{name}}</span>{% endfor %}</nav>
-<div class="account"><small>LOCAL WORKSPACE</small>Owner account</div></aside>
+{% set view = "results" %}{% include "navigation.html" %}
 <div class="main">
 <header><label class="switch">Project<select id="scopeSelect"><option value="">All projects</option>
 {% for p in projects %}<option value="{{p.id}}" {{'selected' if pid==p.id}}>{{p.name}}{{' · Test' if p.test}}</option>{% endfor %}
@@ -20,6 +14,7 @@
 <a class="backlink" href="{{link(item=None,project=None if request.args.get('all') else pid,all=None)}}">← Back to results</a>
 <div class="row"><h1>{{focus.name}}</h1><b class="badge {{focus.severity|lower}}">{{focus.severity}} severity</b></div>
 <p>{{focus.project_name}} &nbsp; / &nbsp; {{focus.tool}} &nbsp; / &nbsp; {{focus.location}}</p>
+{% if focus.rule %}<small>Report reference · {{focus.rule}}</small>{% endif %}
 {% if focus.review %}<div class="notice"><b>Review needed · Reported again</b><p>Your {{focus.status}} decision is still in place. Review the latest evidence before deciding again.</p></div>{% endif %}
 <div class="dashboard">
 <div>
@@ -37,7 +32,7 @@
 <article class="panel editor"><div class="row"><h2>{{focus.status}}</h2><b class="badge">{{focus.priority}} priority</b></div>
 <p>Every decision stays in SecAudit. DefectDojo and the original report remain unchanged.</p>
 <form id="decision" data-url="/projects/{{pid}}/results/{{focus.identity}}/decision" data-upload="{{focus.upload}}" data-revision="{{focus.revision}}">
-<label>Decision<select id="action">{% for action in actions %}<option>{{action}}</option>{% endfor %}</select></label>
+<label>Decision<select id="action" required><option value="" selected disabled>Choose a decision</option>{% for action in actions %}<option>{{action}}</option>{% endfor %}</select></label>
 <label id="priorityField" hidden>New priority<select id="rank">{% for level in levels[:-1] %}<option>{{level}}</option>{% endfor %}</select></label>
 <label><span id="reasonLabel">Evidence of the fix</span><textarea id="reason" required minlength="3" maxlength="500" rows="3"></textarea></label>
 <small>Use a short note or ticket number. Leave out credentials, links and code.</small>
@@ -49,7 +44,7 @@
 <a class="backlink" href="{{'/results?project=' ~ pid if upload else home}}">{{'All project results' if upload else 'Back to Home'}} →</a></div>
 <p class="subtitle">Latest local observations by severity. {{'Test projects are excluded. Select one above to review it.' if not pid else 'Owner decisions stay in SecAudit.'}}</p>
 {% if counts['Unknown'] %}<p>Unknown means this report has no supported severity label.</p>{% endif %}
-{% if incomplete %}<div class="notice">{{incomplete}} older import(s) lack verifiable local detail. Their findings may be missing here. Check DefectDojo.</div>{% endif %}
+{% if incomplete %}<div class="notice">{{incomplete}} older import(s) lack verifiable local detail. <a class="backlink" href="/history{{'?project=' ~ pid if pid}}">See what was retained in History →</a></div>{% endif %}
 {% if reviews %}<div class="notice"><a class="backlink" href="{{link(review=1,page=None,status=None,priority=None,severity=None,tool=None,q=None)}}">{{reviews}} reported again · Review decisions →</a></div>{% endif %}
 <section class="bands">{% for level in levels %}<a href="{{link(severity=level,page=None)}}" class="panel"><small>{{level}}</small><strong>{{counts[level]}}</strong></a>{% endfor %}</section>
 <section class="panel listing">
