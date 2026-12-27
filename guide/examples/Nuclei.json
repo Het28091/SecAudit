@@ -1,0 +1,26 @@
+[
+  {
+    "template-id": "example",
+    "type": "http",
+    "matched-at": "https://a.example.test/catalog",
+    "info": {
+      "name": "Account configuration",
+      "severity": "low",
+      "remediation": "Apply the approved settings. token=opaquePrivate"
+    },
+    "request": "PRIVATE_COOKIE",
+    "response": "PRIVATE_BODY"
+  },
+  {
+    "template-id": "example",
+    "type": "http",
+    "matched-at": "https://a.example.test/hours",
+    "info": {
+      "name": "Account configuration",
+      "severity": "low",
+      "remediation": "Apply the approved settings. token=opaquePrivate"
+    },
+    "request": "PRIVATE_COOKIE",
+    "response": "PRIVATE_BODY"
+  }
+]

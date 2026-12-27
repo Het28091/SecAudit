@@ -6,21 +6,23 @@ Use the installed app for project creation and imports. SecAudit works with exis
 
 ## 1. Create a project
 
-Open **Start SecAudit** and sign in with your local owner password. Choose **+ New project**, enter a name and select **Next**. Test projects are excluded from All projects. Select one explicitly when reviewing it.
+After [installation](INSTALL.md), open [the local workspace](http://127.0.0.1:8090/) and sign in with your local owner password. Choose **+ New project**, enter **Juniper Library**, tick **This is a test project** for practice and select **Next**. Test projects are excluded from All projects. Select one explicitly when reviewing it.
 
-Enter the exact domains and IPs that belong to this project. For a full link like `https://a.example.test/catalog`, use just `a.example.test`. Each entry goes on its own line. If a report contains both a hostname and an IP, check both against the approved scope. Exclusions win. Click **Create project**. SecAudit creates the engagement for you. If the service is offline, check Settings and retry with the same details once connected.
+In **Allowed domains, IP addresses and ranges**, enter **a.example.test**, **library.example.test** and **192.0.2.7** on separate allowed lines. Enter **private.example.test** under **Always exclude** and click **Create project**. These examples use reserved addresses and do not contact any site. Select Juniper Library in the project menu before uploading.
+
+For your own reports, enter the exact domains and IPs that belong to this project. For a full link like `https://a.example.test/catalog`, use just `a.example.test`. Each entry goes on its own line. If a report contains both a hostname and an IP, check both against the approved scope. Exclusions win. Click **Create project**. SecAudit creates the engagement for you. If the service is offline, check Settings and retry with the same details once connected.
 
 ![Project scope with two domains, one reserved IP and an exclusion](02-scope.png)
 
 ## 2. Review one file at a time
 
-Open **Upload → Choose file**. The limit is 2 MB per report. The walkthrough used these three existing files.
+Open **Upload → Choose file**. The limit is 2 MB per report. Use the files in the **guide/examples** folder of your checkout in this order. Each preview should show zero excluded and zero rejected, with accepted counts of 1, 1 and 2 respectively. The PRIVATE markers are fake and should disappear from results. Old sample dates can produce Unknown coverage.
 
 | File | What to look for |
 |---|---|
-| Nmap XML | The example has one host with one reported open port. A different file could return several observations for one host. An open port alone does not establish a vulnerability. |
-| ZAP Traditional XML | The example contains one cache policy alert. ZAP JSON and HTML reports are unsupported. |
-| Nuclei JSON or JSONL | Two supported HTTP records share the same guidance at different locations. Unsupported records have a reason in the preview. |
+| [Nmap XML](examples/Nmap.xml) | The example has one host with one reported open port. A different file could return several observations for one host. An open port alone does not establish a vulnerability. |
+| [ZAP Traditional XML](examples/ZAP.xml) | The example contains one cache policy alert. ZAP JSON and HTML reports are unsupported. |
+| [Nuclei JSON](examples/Nuclei.json) | Two supported HTTP records share the same guidance at different locations. Unsupported records have a reason in the preview. |
 
 ![ZAP preview before confirmation](04-ZAP.png)
 
@@ -32,11 +34,11 @@ Select **Confirm** once for the file. **View results** opens only that import. R
 
 ## 4. Review results and gaps
 
-Choose **Results** in the menu to see the project. The example now has four findings. Select one to inspect the evidence. Leave the decision blank if unsure. To change urgency, choose **Override priority**, select the priority, give a short reason and confirm. Severity stays separate. Decisions are local.
+Choose **Results** in the menu to see the project. The example now has four findings. Select the **Account configuration** finding for **/catalog** to inspect the evidence. Leave the decision blank if unsure. To change urgency, choose **Override priority**, select **High**, enter **Reviewed in ticket 42** as a practice reason, tick **Confirm this local decision** and click **Save decision**. Severity stays separate. Decisions are local.
 
 ![Individual results before a priority change](06-results.png)
 
-Open **Coverage** and expand any Unknown row. A report might lack proof of completion or be over 30 days old. Not tested means an applicable check lacks recorded evidence. An empty findings list is not evidence of safety.
+Open **Coverage** and expand any Unknown row. If you see All projects, select Juniper Library again. A report might lack proof of completion or be over 30 days old. Not tested means an applicable check lacks recorded evidence. An empty findings list is not evidence of safety.
 
 ## 5. Export and check
 
