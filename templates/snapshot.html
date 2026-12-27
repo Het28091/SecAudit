@@ -13,17 +13,21 @@ strong{display:block;font-size:1.7em}article{border-top:1px solid #bdd0d2;paddin
 table{width:100%;border-collapse:collapse;table-layout:fixed;font-size:.88em}
 th,td{padding:6px;text-align:left;vertical-align:top;border-bottom:1px solid #bdd0d2}
 th{background:#e6f3f1}th:first-child{width:22%}th:nth-child(2){width:18%}tr{break-inside:avoid}
+.occurrences th:first-child{width:37%}.occurrences th:nth-child(2){width:14%}
+.review{display:block;color:#116558}h3{break-after:avoid}
+@media print{.review{display:none}.occurrences{font-size:8.5pt}.occurrences td{padding:3px 5px}}
 ol{padding-left:24px}li{margin:4px 0}.cover h2{margin:14px 0 5px}.note h2{margin-top:0}
 @media print{.cover{font-size:9pt}.cover h1{font-size:18pt}.note{margin:12px 0}body{font-size:10pt;margin:0;padding:0}button{display:none}.cover{break-after:page}.strip{flex-wrap:nowrap}.strip div{min-width:0}}
 </style>
 {% if request.args.get('format')!='html' %}<script src="/static/print.js" defer></script>{% endif %}</head>
 <body class="report">
-{% if request.args.get('format')!='html' %}<button id="print">Print / Save as PDF</button>{% endif %}
+{% if request.args.get('format')!='html' %}<button id="print">Print / Save as PDF</button> <a class="review" href="{{url_for('reports_page',project=project.id)}}">Back to report options</a>{% endif %}
 <section class="cover">
 <header>SECAUDIT &nbsp; / &nbsp; PRIVATE REPORT &nbsp; · &nbsp; {{generated}}</header>
 <h1>{{project.name}}</h1>
 <p>Local findings · {{rows|length}} &nbsp; / &nbsp; Reappeared and need review · {{rows|selectattr('review')|list|length}}</p>
 <h2>What to do first</h2>
+<p>{{unlisted}} open {{'item' if unlisted == 1 else 'items'}} not shown here.{% if grouped and groups|length < rows|length %} One example per group, up to three groups.{% endif %}</p>
 {% if first %}<ol>{% for f in first %}<li><b>{{f.priority}} · {{f.name|truncate(40,true,'…',0)}}</b> · {{(f.location or "Location unavailable")|truncate(38,true,'…',0)}}<br>
 {% if f.tool=='Nmap' %}Observation only · Next step · {% endif %}{{f.fix.split()|join(' ')|truncate(81,true,'…',0)}}</li>{% endfor %}</ol>
 {% else %}<p>No open findings need action.</p>{% endif %}
@@ -48,9 +52,19 @@ ol{padding-left:24px}li{margin:4px 0}.cover h2{margin:14px 0 5px}.note h2{margin
 <h2>Unresolved imports</h2>
 {% for r in pending %}<p>{{r.created}} UTC · {{r.tool}} · {{r.state}} · #{{r.id}}</p>{% else %}None{% endfor %}
 {% if 'findings' in selected %}<h2>Finding details</h2>
-{% for f in rows %}<article><b>{{f.priority}} priority · {{f.status}}{{' · Review required' if f.review}}</b>
+{% if grouped %}<p>{{rows|length}} findings in {{groups|length}} groups. Each row is a separate finding. Priorities and decisions may differ.</p>{% endif %}
+{% for group in groups %}{% set f = group[0] %}
+{% if group|length > 1 %}
+<h3>{{f.name}} · {{group|length}} occurrences</h3>
+<p><b>{{f.tool}}</b>{% if f.message %} · {{f.message}}{% endif %}</p>
+<p><b>{{'Next step' if f.tool=='Nmap' else 'Fix'}}</b> · {{f.fix}}</p>
+<table class="occurrences"><thead><tr><th>Location</th><th>Severity</th><th>Priority / decision</th><th>Last seen (UTC)</th></tr></thead>
+<tbody>{% for item in group %}<tr><td>{{item.location or 'Location unavailable'}}{% if item.reference %} · {{item.reference}}{% endif %}
+{% if request.args.get('format')!='html' %}<a class="review" href="{{url_for('results_page',project=project.id,item=item.identity)}}">Review {{loop.index}}</a>{% endif %}</td>
+<td>{{item.severity}}</td><td>{{item.priority}} · {{item.status}}{{' · Review required' if item.review}}</td><td>{{item.at}}</td></tr>{% endfor %}</tbody></table>
+{% else %}<article><b>{{f.priority}} priority · {{f.status}}{{' · Review required' if f.review}}</b>
 <h3>{{f.name}}</h3><p>{{f.tool}} · {{f.location or 'Location unavailable'}} · {{f.severity}} severity · {{f.at}} UTC</p>
-<p>{{f.message}}</p><p><b>{{'Next step' if f.tool=='Nmap' else 'Fix'}}</b> · {{f.fix}}</p></article>{% else %}No local findings recorded.{% endfor %}{% endif %}
+<p>{{f.message}}</p><p><b>{{'Next step' if f.tool=='Nmap' else 'Fix'}}</b> · {{f.fix}}</p></article>{% endif %}{% else %}No local findings recorded.{% endfor %}{% endif %}
 <h2>Coverage gaps and completed checks</h2>
 {% for r in matrix.legacy %}<p>Import #{{r.upload}} · {{tools[r.tool]}} · Unknown · No asset evidence recorded.</p>{% endfor %}
 <table aria-label="Coverage by asset and tool">

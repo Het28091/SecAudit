@@ -84,6 +84,10 @@ if (el('project')) {
       form.querySelector('[role=alert]').textContent = 'Add at least one allowed rule.';
       return;
     }
+    if ([...data.allow,...data.exclude].some(value => value.includes('/') && !/^[0-9a-f:.]+\/\d+$/i.test(value))) {
+      form.querySelector('[role=alert]').textContent = 'Enter the domain without the scheme or path. For example, use demo.example.test. IP ranges can use CIDR.';
+      return;
+    }
     if (!editing) {
       const submit = el('continue');
       submit.textContent = 'Creating…';

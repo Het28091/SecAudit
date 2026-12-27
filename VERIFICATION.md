@@ -246,3 +246,44 @@ Chromium A4 full, executive and large PDFs were 3, 2 and 502 pages. The large de
 ### Stage 3E · ZAP applicability correction
 
 Windows ran 105 unit tests and all five Chromium suites using synthetic data. The domain test covers two exact domains before import, exclusions, wildcards, IPv4 and IPv6, legacy evidence and an attributed ZAP report without completion proof. Six synthetic hosts exercise probed HTTP and HTTPS on alternate ports, table-based and lower-confidence guesses, a different service, bare port 443 and a closed web port. Only the two confident open web services add ZAP gaps. The browser checks the two applicable rows in the full report. PDF text extraction confirmed two ZAP gaps there and just the domain gap in the empty project's executive report. The large report retained all 3,000 numbered detail entries. No live import or database change.
+
+## Stage 3F · Integration candidate
+
+Base a3d6f81, Windows Docker Desktop and Python 3.14. No branch deployment to the owner database. The approved main launcher verified the snapshot, backed up SQLite and the matching key, rehearsed a restore, and started the new release. The original nine table digests and upload 83 matched before and after. The two new tables were present. The Windows stop script exited 0, stopped Docker Desktop and WSL and retained volumes. Offline start reused the same main container. All eleven table digests and the separate upload 83 digest matched again. Celery Beat was running with zero restarts when checked. Longer-term stability remains open.
+
+### Live destination and recovery
+
+The accepted main image used a separate settings volume, a new synthetic test project, restricted service account and one fresh real engagement. The API previews produced no remote tests. Owner confirmed the matching previews. All excluded and rejected counts were zero.
+
+| Existing report | Accepted | Remote findings |
+| --- | ---: | ---: |
+| Nmap XML | 1 | 1 |
+| Subfinder text | 1 | Local inventory only |
+| Gitleaks JSON | 2 | 2 |
+| Semgrep JSON | 1 | 1 |
+| Trivy JSON | 1 | 1 |
+| Nuclei JSON | 1 | 1 |
+| ZAP XML | 1 | 1 |
+
+All seven local exports returned 200. The first helper invocation failed while counting a generator after project creation. It resumed on the same empty engagement without repeating creation. Semgrep deliberately raised a client readback error after a successful real submission. The 502 left one Unconfirmed entry. Reconciliation identified exactly one test with one finding and linked it locally. A repeat returned reused. A revision changed one severity and fix with zero new records, two history entries and no further remote write. Six remote tests and seven findings remained. Simulated loss of the client connection left local coverage and reports intact. The real connection recovered. A subsequent branch-image read-only check of all six remote results, seven local exports, grouped HTML, latest fix and synthetic private markers passed after offline restart. Both live and synthetic data retained.
+
+The unmodified Windows reset script ran interactively against an isolated Docker volume, main image and separate installed-state directory. The new synthetic password verified and both prior signed session epochs were invalidated. The real owner account was untouched. Automated tests exercised denial of old sessions and session expiry.
+
+### User journey and report checks
+
+109 unit tests and the six Chromium 160 suites passed on a separate loopback port. Also passed dependency consistency, dependency audit, six JavaScript syntax checks, Compose configuration and image build. The first-run test used synthetic destination responses and a clean database. It created the project from the keyboard, corrected a full URL, reviewed Nmap, ZAP and Nuclei, confirmed only after checking counts, made a priority decision, reviewed coverage and exercised the print button. The browser print engine produced a four-page PDF. The operating system save dialog was not driven. A timing issue during direct file assignment led to waiting for the visible chooser and disabling it until ready. Browser regression also covers narrow layouts, themes, interrupted imports and local decisions. These are automated checks, not independent usability or accessibility certification.
+
+| 3,004 findings, same database | Pages | Bytes | Browser load | Through PDF | Peak traced Python allocations |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| Individual | 503 | 786687 | 0.68 s | 1.78 s | 16.87 MiB |
+| Grouped | 78 | 250604 | 1.04 s | 1.96 s | 16.38 MiB |
+
+One local run including the test harness. Traced allocations exclude browser, native and Docker memory. The fixture adds 3,000 repeated local observations to four walkthrough findings. PDF text extraction verified every numbered location once in each detail section, three source tools, the two web paths, cover headings and absence of synthetic private markers. Page two rendered for visual inspection. Size savings depend on repetition. Grouping took slightly longer. The synthetic illustrations and first-use help are in guide/FIRST_RUN.md.
+
+Follow-up limitations include obtaining supported report files without specialist help, choosing scope, interpreting incomplete evidence and navigating the browser save dialog. No independent novice session yet. DefectDojo can show original values. Full coordinated disaster recovery remains a Stage 5 task.
+
+### Stage 3F follow-ups
+
+The PDF walkthrough showed one open item outside the three recommendations. The two large PDFs each showed 3,001 open items outside the list, retained all 3,000 numbered detail rows once, and kept the required page-one headings. The 24-item preview test checks 23 unlisted items when grouped and 21 when individual or executive. Tests also cover zero open items.
+
+Fresh local import of an owner-supplied Nmap XML file passed automatic detection, preview, confirmation, local Results and both report layouts with a simulated destination. No original file or identifying values are included here. Synthetic tests cover MSRPC on TCP 135, low-confidence and table guesses, and a repeated label losing confidence. Only a supported service explicitly reported as probed with confidence 10 receives a named title. Legacy imports that did not retain the service cannot reconstruct it from a port number.

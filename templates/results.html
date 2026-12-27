@@ -30,6 +30,7 @@
 {% for h in focus.history|reverse %}<div><small>{{h.at}} UTC</small><b>{{h.data.severity}} · {{h.data.location}}</b><p>{{h.data.message}}</p><p>{{h.data.fix}}</p></div>{% endfor %}</article>
 </div>
 <article class="panel editor"><div class="row"><h2>{{focus.status}}</h2><b class="badge">{{focus.priority}} priority</b></div>
+<p>Choose a decision only after reviewing the evidence. Leave the list empty to keep the current status.</p>
 <p>Every decision stays in SecAudit. DefectDojo and the original report remain unchanged.</p>
 <form id="decision" data-url="/projects/{{pid}}/results/{{focus.identity}}/decision" data-upload="{{focus.upload}}" data-revision="{{focus.revision}}">
 <label>Decision<select id="action" required><option value="" selected disabled>Choose a decision</option>{% for action in actions %}<option>{{action}}</option>{% endfor %}</select></label>

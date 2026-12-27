@@ -144,12 +144,14 @@ def sanitize(raw, scope):
             for port in host.findall("ports/port"):
                 service = port.find("service")
                 if service is None or service.get("name") not in {
-                        "http", "https", "ssh", "smtp", "domain", "ftp", "imap", "pop3", "ntp"}:
+                        "http", "https", "ssh", "smtp", "domain", "ftp", "imap", "pop3", "ntp", "msrpc"}:
                     continue
                 label = str(int(port.get("portid"))) + "/" + port.get("protocol")
                 services.setdefault(asset, {})[label] = service.get("name")
                 if service.get("method") == "probed" and service.get("conf") == "10":
-                    confident.setdefault(asset, []).append(label)
+                    confident.setdefault(asset, set()).add(label)
+                elif asset in confident:
+                    confident[asset].discard(label)
     version = root.get("version", "")
     # Retain only the run outcome and time, never arguments or error text.
     finishes = root.findall("runstats/finished")
@@ -169,7 +171,7 @@ def sanitize(raw, scope):
                         for h in hosts))
     return ET.tostring(out), {
         "checked_ports": {asset: sorted(ports) for asset, ports in checked.items()},
-        "reported_services": services, "confident_services": confident,
+        "reported_services": services, "confident_services": {a: sorted(v) for a, v in confident.items()},
         "run": {"outcome": outcome, "ended": ended, "start": start, "hosts_complete": complete},
         "tool": "Nmap", "version": version if re.fullmatch(r"\d{1,3}\.\d{1,3}", version) else None,
         "scan_time": timestamp, "accepted": len(out), "excluded": rejected,

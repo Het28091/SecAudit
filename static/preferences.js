@@ -33,8 +33,13 @@ if (el('health')) {
 }
 if (el('publish')) {
   const boxes = document.querySelectorAll('[name=include]');
+  const details = document.querySelector('[value=findings]');
+  const syncLayout = () => {el('layout').disabled = !details.checked;};
+  details.addEventListener('change',syncLayout);
+  syncLayout();
   el('preset').onchange = e => {
     if (e.target.value !== 'Custom') boxes.forEach(x => {x.checked = e.target.selectedIndex === 0;});
+    syncLayout();
   };
   boxes.forEach(x => {x.onchange = () => {el('preset').value='Custom';};});
   el('publish').onsubmit = e => {
