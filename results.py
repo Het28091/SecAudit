@@ -26,6 +26,7 @@ SERVICES = {
     "imap": "IMAP synchronizes mailboxes across devices.",
     "pop3": "POP3 downloads messages from a mail server.",
     "ntp": "NTP synchronizes system clocks.",
+    "msrpc": "Microsoft Remote Procedure Call lets Windows programs request work from other services.",
 }
 
 

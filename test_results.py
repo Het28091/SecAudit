@@ -181,6 +181,30 @@ class ResultsTests(unittest.TestCase):
         self.assertNotIn(b"FAKE_PRIVATE_VALUE", self.path.read_bytes())
         self.assertNotIn(b"FAKE_PRIVATE_VALUE", self.get("/results").data)
 
+    def test_fresh_rpc_service_requires_reported_confidence(self):
+        for method, confidence, known in (("probed",10,True),("table",3,False),("probed",9,False)):
+            with self.subTest(method=method, confidence=confidence):
+                raw = NMAP_FULL.replace(b'portid="443"', b'portid="135"').replace(
+                    b'name="https" product="PRIVATE_BANNER" method="probed" conf="10"',
+                    f'name="msrpc" method="{method}" conf="{confidence}"'.encode())
+                self.upload(raw)
+                row, = self.rows()
+                expected = "MSRPC service" if known else "Unknown service"
+                self.assertEqual(row["name"],expected+" · Open port 135/tcp")
+                self.assertIn("Microsoft Remote Procedure Call",row["message"])
+                self.assertEqual("uncertain" in row["message"],not known)
+                for url in ("/results?project=1","/reports/export?project=1&include=findings"):
+                    self.assertIn(row["name"],self.get(url).get_data(as_text=True))
+
+    def test_service_guess_does_not_inherit_confidence_from_another_label(self):
+        from policy import sanitize
+        from policy import Scope
+        raw = NMAP_FULL.replace(b"</ports>",
+            b'<port protocol="tcp" portid="443"><state state="open"/>'
+            b'<service name="msrpc" method="table" conf="3"/></port></ports>')
+        _, metadata = sanitize(raw, Scope(PROJECT["allow"], PROJECT["exclude"]))
+        self.assertNotIn("443/tcp",metadata["confident_services"].get("192.0.2.7",[]))
+
     def test_uncertain_service_and_loopback(self):
         from results import service_detail
         title,message = service_detail("127.0.0.1","443/tcp",{"reported_services":{"443/tcp":"https"}})

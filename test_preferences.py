@@ -94,6 +94,7 @@ class SettingsTests(unittest.TestCase):
         cover = self.report().split("</section>")[0]
         self.assertIn("What to do first",cover)
         self.assertEqual(cover.count("<li>"),3)
+        self.assertIn("1 open item not shown here.",cover)
         self.assertNotIn("HTTPS service",cover)
         for row,action in zip(rows,["Mark fixed","Accept risk","False positive","Mark fixed"],strict=True):
             answer = self.post(self.client,"/projects/1/results/"+row["identity"]+"/decision",
@@ -101,6 +102,7 @@ class SettingsTests(unittest.TestCase):
             self.assertEqual(answer.status_code,201)
         cover, body = self.report().split("</section>")
         self.assertIn("No open findings need action.",cover)
+        self.assertIn("0 open items not shown here.",cover)
         self.assertNotIn("<li>",cover)
         for status in ("Fixed","False positive","Risk accepted"):
             self.assertIn(status,body)
@@ -234,6 +236,10 @@ class SettingsTests(unittest.TestCase):
         self.post(client,"/login",password=self.password)
         page = client.get("/reports/export?project=3&include=findings&layout=grouped",base_url=BASE)
         self.assertIn(b"24 occurrences",page.data)
+        self.assertIn(b"23 open items not shown here.",page.data)
+        for suffix in ("&include=findings&layout=individual", ""):
+            report = client.get("/reports/export?project=3"+suffix,base_url=BASE)
+            self.assertIn(b"21 open items not shown here.",report.data)
         self.assertEqual(page.data.count(b'class="review" href="/results?'),24)
         self.assertNotIn(b"Report examples",self.client.get("/reports",base_url=BASE).data)
 

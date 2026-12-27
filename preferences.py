@@ -107,6 +107,7 @@ def snapshot(project, selected):
     return render_template("snapshot.html", project=project, policy=json.loads(project["policy"]),
         earlier=earlier, rows=rows, matrix=matrix, log=log, pending=pending,
         first=first, groups=groups, grouped=grouped,
+        unlisted=sum(r["status"] == "Open" for r in rows) - len(first),
         limited=sum(bool(r["notes"]) for r in log),
         counts=Counter(r["status"] for r in matrix["coverage"]), states=STATES,
         priorities=Counter(r["priority"] for r in rows), levels=LEVELS,

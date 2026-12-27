@@ -281,3 +281,9 @@ The unmodified Windows reset script ran interactively against an isolated Docker
 One local run including the test harness. Traced allocations exclude browser, native and Docker memory. The fixture adds 3,000 repeated local observations to four walkthrough findings. PDF text extraction verified every numbered location once in each detail section, three source tools, the two web paths, cover headings and absence of synthetic private markers. Page two rendered for visual inspection. Size savings depend on repetition. Grouping took slightly longer. The synthetic illustrations and first-use help are in guide/FIRST_RUN.md.
 
 Follow-up limitations include obtaining supported report files without specialist help, choosing scope, interpreting incomplete evidence and navigating the browser save dialog. No independent novice session yet. DefectDojo can show original values. Full coordinated disaster recovery remains a Stage 5 task.
+
+### Stage 3F follow-ups
+
+The PDF walkthrough showed one open item outside the three recommendations. The two large PDFs each showed 3,001 open items outside the list, retained all 3,000 numbered detail rows once, and kept the required page-one headings. The 24-item preview test checks 23 unlisted items when grouped and 21 when individual or executive. Tests also cover zero open items.
+
+Fresh local import of an owner-supplied Nmap XML file passed automatic detection, preview, confirmation, local Results and both report layouts with a simulated destination. No original file or identifying values are included here. Synthetic tests cover MSRPC on TCP 135, low-confidence and table guesses, and a repeated label losing confidence. Only a supported service explicitly reported as probed with confidence 10 receives a named title. Legacy imports that did not retain the service cannot reconstruct it from a port number.

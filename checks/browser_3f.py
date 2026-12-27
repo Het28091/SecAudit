@@ -99,6 +99,7 @@ def exercise(page, password, out, dest):
     page.set_viewport_size({"width":1360,"height":900})
     snap("09-reports")
     page.get_by_role("button",name="Print / Save as PDF").click()
+    expect(page.locator(".cover")).to_contain_text("1 open item not shown here.")
     expect(page.locator(".occurrences tbody tr")).to_have_count(2)
     expect(page.locator(".occurrences")).to_contain_text("High")
     assert "PRIVATE_" not in page.content()
@@ -128,6 +129,7 @@ def benchmark(page, db, out):
         peak = tracemalloc.get_traced_memory()[1]
         tracemalloc.stop()
         expect(page.locator(".cover")).to_contain_text("Local findings · 3004")
+        expect(page.locator(".cover")).to_contain_text("3001 open items not shown here.")
         if layout=="grouped":
             expect(page.locator(".occurrences tbody tr")).to_have_count(3002)
             expect(page.locator(".occurrences a")).to_have_count(3002)

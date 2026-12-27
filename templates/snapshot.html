@@ -27,7 +27,7 @@ ol{padding-left:24px}li{margin:4px 0}.cover h2{margin:14px 0 5px}.note h2{margin
 <h1>{{project.name}}</h1>
 <p>Local findings · {{rows|length}} &nbsp; / &nbsp; Reappeared and need review · {{rows|selectattr('review')|list|length}}</p>
 <h2>What to do first</h2>
-{% if grouped and groups|length < rows|length %}<p>One open example per group, up to three groups.</p>{% endif %}
+<p>{{unlisted}} open {{'item' if unlisted == 1 else 'items'}} not shown here.{% if grouped and groups|length < rows|length %} One example per group, up to three groups.{% endif %}</p>
 {% if first %}<ol>{% for f in first %}<li><b>{{f.priority}} · {{f.name|truncate(40,true,'…',0)}}</b> · {{(f.location or "Location unavailable")|truncate(38,true,'…',0)}}<br>
 {% if f.tool=='Nmap' %}Observation only · Next step · {% endif %}{{f.fix.split()|join(' ')|truncate(81,true,'…',0)}}</li>{% endfor %}</ol>
 {% else %}<p>No open findings need action.</p>{% endif %}

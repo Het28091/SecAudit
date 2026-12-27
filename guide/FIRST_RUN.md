@@ -49,3 +49,4 @@ Click **Print / Save as PDF**. Review the print view. A **Review** link opens on
 ![Grouped Nuclei locations with different priorities, followed by ZAP and Nmap details](walkthrough.png)
 
 Verify that page one lists unresolved imports and coverage gaps. Check the scope, exclusions and omitted sections before sharing. A group can contain several individual findings.
+**What to do first** counts open findings outside the list, including extra occurrences in a group. With 24 open items in one group you see one example and 23 more open items. The individual layout shows up to three items. Fixed, risk accepted and false positive decisions are excluded from both the list and this count.
