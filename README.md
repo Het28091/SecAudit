@@ -293,4 +293,20 @@ Before replacing the main application, the launcher checks for active writes, st
 
 If a backup or restore fails the candidate does not start against live data. An active previous version is restarted when safe. If a candidate fails after accessing the live volume, stop and review the verified backup before any manual rollback. Previous containers, images, previews and backups are retained and consume disk space. No automatic pruning.
 
-Remaining Stage 3E requirements are pending separate approval. Every report must include scope, coverage gaps, unresolved imports and limitations, with omitted optional sections clearly named. Coverage and unresolved counts stay on page one, including zero counts. Password reset must be local to this computer and invalidate every session.
+## Stage 3E · Launcher updates, Settings and Reports
+
+The original shortcut limitation above applies to the standalone copy. For automatic updates keep the installation separate from development. Install-Dispatcher.ps1 is a one-time upgrade for the four desktop links pointing to %LOCALAPPDATA%\SecAudit\Launcher. The original installation stays in place. Backups of the links are in the new Dispatch-* folder under original-links. This computer already has the upgrade.
+
+Start SecAudit verifies the main push checks, ancestry and infrastructure pin, stages launcher files from that Git commit, checks Python syntax and the entry point, then atomically selects the bundle. Previous bundles remain in versions. Preview, offline start and stop use the selected bundle. The small dispatcher itself, Windows shortcut wrappers and changes to the bundle file list require manual review. The application backup and restore checks above still apply.
+
+Double-click Test SecAudit Branch, enter codex/stage-3e-settings-reports and use the temporary password at http://127.0.0.2:8091/. Try Settings, changing the preview password, hiding and restoring Training lab and exporting Example workspace. Check the build in the launcher if the older preview host supplies no build ID. Start SecAudit returns to main at http://127.0.0.1:8090/ after confirmation to stop the preview.
+
+Hiding is a display preference for test projects. Reports read a consistent local snapshot. Full reports include latest details, decision history, previous versions and the import log. Executive reports omit these four sections. The cover lists omissions, limitations, coverage and unresolved counts including zero. All reports include scope, exclusions and gaps. Download HTML or use Print / Save as PDF with your browser's local PDF destination, A4, default scale and all pages. Protect exports like the database.
+
+The preview has synthetic data and no live destination. Connected status, creating real projects and engagements, sending and reading back imports, and checking or resolving remote imports require DefectDojo. Settings and reports work locally. Preview cannot verify the real account, installed reset script or live data.
+
+### Forgotten owner password
+
+Once this version is installed on main, start the app. Open interactive PowerShell on this computer in a trusted copy of the matching release. Run .\Reset-SecAudit.ps1 and enter the new password twice at the hidden prompts. The script targets the installed release in the local Docker Desktop Linux context. Docker access is privileged. There is no web reset or command-line password argument.
+
+Password changes and resets invalidate all sessions on their next request. The mounted hash initializes a fresh database only. Protect SQLite backups and the signing secret. A restored database includes the account state at backup time.

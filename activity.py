@@ -94,7 +94,7 @@ def install(app, dojo):
         view = request.path[1:]
         args = request.args
         projects = g.db.execute("""SELECT id,name,project IS NOT NULL AS test FROM projects
-            LEFT JOIN test_projects ON project=id ORDER BY name COLLATE NOCASE""").fetchall()
+            LEFT JOIN test_projects ON project=id WHERE id NOT IN (SELECT project FROM visibility WHERE hidden=1) ORDER BY name COLLATE NOCASE""").fetchall()
         pid = args.get("project",type=int)
         if "project" in args and pid not in [p["id"] for p in projects]:
             abort(404)

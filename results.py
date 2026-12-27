@@ -226,7 +226,7 @@ def install(app):
         pid = args.get("project", type=int)
         upload = args.get("upload", type=int)
         projects = g.db.execute("""SELECT id,name,project IS NOT NULL AS test FROM projects
-            LEFT JOIN test_projects ON project=id ORDER BY name COLLATE NOCASE""").fetchall()
+            LEFT JOIN test_projects ON project=id WHERE id NOT IN (SELECT project FROM visibility WHERE hidden=1) ORDER BY name COLLATE NOCASE""").fetchall()
         if ("project" in args and pid not in [p["id"] for p in projects]) or ("upload" in args and (
                 not upload or upload >= 2**63 or not
                 g.db.execute("SELECT 1 FROM uploads WHERE id=? AND project=? AND state='Imported'",

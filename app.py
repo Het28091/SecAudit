@@ -19,6 +19,7 @@ from preview import review, detect
 from reconcile import install, revisions, inspect
 import evidence as coverage
 import workspace
+import preferences
 import results
 import activity
 
@@ -80,6 +81,7 @@ def create_app(database, key, password_hash, dojo, fingerprint_key):
             created TEXT DEFAULT CURRENT_TIMESTAMP);
         """)
         with db:
+            preferences.initialize(db, password_hash)
             db.execute("UPDATE uploads SET state='Unconfirmed' WHERE state='Pending'")
             db.execute("CREATE TABLE IF NOT EXISTS local_keys(id INTEGER PRIMARY KEY, check_tag TEXT)")
             tag = fingerprint(fingerprint_key, "key-check", b"v1")
@@ -100,10 +102,13 @@ def create_app(database, key, password_hash, dojo, fingerprint_key):
             if (request.headers.get("Origin") != "http://127.0.0.1:8090"
                     or request.headers.get("X-SecAudit") != "1"):
                 abort(403)
-        if request.endpoint not in ("login", "landing", "static") and not (session.get("owner") and session.get("nonce")):
-            abort(401)
         g.db = sqlite3.connect(database)
         g.db.row_factory = sqlite3.Row
+        g.owner = g.db.execute("SELECT * FROM owner_login WHERE id=1").fetchone()
+        if session.get("epoch") != g.owner["epoch"]:
+            session.clear()
+        if request.endpoint not in ("login", "landing", "static") and not (session.get("owner") and session.get("nonce")):
+            abort(401)
 
     @app.teardown_request
     def close(error):
@@ -123,6 +128,9 @@ def create_app(database, key, password_hash, dojo, fingerprint_key):
             response.headers["Content-Security-Policy"] = (
                 "default-src 'none'; frame-ancestors 'none'; base-uri 'none'; form-action 'none'; "
                 "script-src 'self'; style-src 'self'; connect-src 'self'")
+            if request.endpoint == "export" and "style_nonce" in g:
+                response.headers["Content-Security-Policy"] = response.headers["Content-Security-Policy"].replace(
+                    "style-src 'self'", "style-src 'self' 'nonce-" + g.style_nonce + "'")
             response.headers["Referrer-Policy"] = "no-referrer"
         return response
 
@@ -143,10 +151,11 @@ def create_app(database, key, password_hash, dojo, fingerprint_key):
         session.clear()
         body = request.get_json()
         password = body.get("password") if isinstance(body, dict) else None
-        if not isinstance(password, str) or not check_password_hash(password_hash, password):
+        if not isinstance(password, str) or not check_password_hash(g.owner["digest"], password):
             abort(401)
         session.permanent = True
         session["owner"] = True
+        session["epoch"] = g.owner["epoch"]
         session["nonce"] = secrets.token_urlsafe(24)
         return {"authenticated": True}
 
@@ -161,7 +170,7 @@ def create_app(database, key, password_hash, dojo, fingerprint_key):
 
     @app.get("/projects")
     def projects():
-        return {"projects": [dict(row) for row in g.db.execute("SELECT * FROM projects")]}
+        return {"projects": [dict(row) for row in g.db.execute("SELECT * FROM projects WHERE id NOT IN (SELECT project FROM visibility WHERE hidden=1)")]}
 
     @app.post("/projects")
     def project():
@@ -424,6 +433,7 @@ def create_app(database, key, password_hash, dojo, fingerprint_key):
     workspace.install(app)
     results.install(app)
     activity.install(app, dojo)
+    preferences.install(app, database)
     return app
 
 

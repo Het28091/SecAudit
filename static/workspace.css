@@ -90,3 +90,9 @@ button:disabled{cursor:default;opacity:.55}
 .extra select{margin-left:12px}.extra form{max-width:560px}
 @media(max-width:950px){aside nav{display:flex;flex-wrap:wrap;gap:5px}aside nav a{padding:7px;font-size:14px}aside nav span,aside nav small,aside nav p{display:none}aside{gap:10px}}
 @media(max-width:720px){.entry summary{grid-template-columns:repeat(2,minmax(0,1fr))}.bands.coverage{grid-template-columns:repeat(2,1fr)}.extra select{margin:6px 0;max-width:100%}.entry .badge{display:inline-block}}
+.preferences .panel{align-self:start;margin-bottom:18px;overflow-wrap:anywhere}
+.preferences .check{justify-content:start;margin-top:18px}
+.preferences .check input{width:18px;height:18px;accent-color:var(--green)}
+.preferences select,.preferences input{width:100%;margin-top:6px}
+.preferences button{margin-top:20px;white-space:normal}
+.preferences [role=alert]:not(:empty){padding:15px;border:2px solid currentColor}

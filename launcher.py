@@ -255,7 +255,7 @@ def start_main(sha, image, state, log):
         source = PRIVATE / ("fingerprint.key" if key == "fingerprint" else key)
         bindings += mount(source, "/run/secrets/" + key)
     log("Starting the new application on 127.0.0.1:8090")
-    docker("run", "-d", "--name", name, "--network", "secaudit_frontend",
+    docker("run", "-d", "--name", name, "-e", "SECAUDIT_BUILD=" + sha, "--network", "secaudit_frontend",
            "--user", "10001", "--stop-signal", "SIGINT", "--stop-timeout", "45",
            "--read-only", "--cap-drop", "ALL", "--security-opt", "no-new-privileges:true",
            "-p", "127.0.0.1:8090:8090", *volume(VOLUME, "/data"), *bindings, image)
@@ -282,7 +282,7 @@ def test_branch(sha, image, log):
                    '{{index .Options "com.docker.network.bridge.enable_ip_masquerade"}}') == "false",
             "Preview network configuration mismatch.")
     log("Starting the isolated preview with a separate password")
-    docker("run", "-d", "--name", name, "--network", network, "--user", "10001",
+    docker("run", "-d", "--name", name, "-e", "SECAUDIT_BUILD=" + sha, "--network", network, "--user", "10001",
            "--stop-signal", "SIGINT", "--stop-timeout", "45", "--read-only",
            "--cap-drop", "ALL", "--security-opt", "no-new-privileges:true",
            "-p", "127.0.0.2:8091:8090", *volume(name, "/data"),

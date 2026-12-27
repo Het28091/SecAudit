@@ -8,6 +8,7 @@
 !preview.py
 !reconcile.py
 !evidence.py
+!preferences.py
 !workspace.py
 !results.py
 !activity.py
