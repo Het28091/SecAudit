@@ -58,6 +58,22 @@ class Backup(unittest.TestCase):
 
 
 class Launcher(unittest.TestCase):
+    def test_service_image_mismatch_blocks_update(self):
+        for tag in (None, "different"):
+            with patch.object(launch, "docker", side_effect=["old", tag]):
+                self.assertRaises(launch.Stop, launch.verify_services)
+        with patch.object(launch, "docker", return_value="same") as inspect:
+            launch.verify_services()
+            self.assertEqual(inspect.call_count, 2 * len(launch.SERVICES))
+
+    def test_reviewed_build_inputs(self):
+        import hashlib
+        for file, pin in (("compose.yaml", launch.COMPOSE),
+                          ("images/Dockerfile", launch.SERVICE_BUILD)):
+            data = (Path(__file__).parent / file).read_bytes().replace(b"\r\n", b"\n")
+            blob = b"blob %d\0" % len(data) + data
+            self.assertEqual(hashlib.sha1(blob).hexdigest(), pin)
+
     def test_branch_and_commit_gate(self):
         self.assertEqual(launch.branch_name("codex/test-app"),"codex/test-app")
         for bad in ("","../main","--help","main:other","abc & echo"):

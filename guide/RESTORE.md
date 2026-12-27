@@ -29,7 +29,7 @@ $copy = Join-Path $private 'restore-01'
 & $py cold_copy.py restore "$archive" rehearsal01 "$copy"
 $restored = Join-Path $copy 'dojo.env'
 $d = @('compose','-p','rehearsal01','--env-file',$restored,'-f','compose.yaml')
-docker @d build app
+docker @d build
 docker @d up -d --no-deps postgres valkey
 docker @d exec -T postgres pg_isready -U defectdojo
 ~~~

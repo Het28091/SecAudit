@@ -18,7 +18,8 @@ HOME = Path(os.environ.get("LOCALAPPDATA", Path.home())) / "SecAudit"
 PRIVATE = Path.home() / ".secaudit-private"
 CACHE = HOME / "releases.git"
 REMOTE = "https://github.com/Het28091/SecAudit.git"
-COMPOSE = "fc11dbccd46ffb58354e299914c900f642ee1608"
+COMPOSE = "1963f23044f07df5d315e6c4c6ed3f0b21448353"
+SERVICE_BUILD = "dbb6437cacafcab29959d248468294d9d44a531d"
 URL = "http://127.0.0.1:8090/"
 PREVIEW = "http://127.0.0.2:8091/"
 ORIGINAL = "secaudit-app-1"
@@ -95,7 +96,8 @@ def remote_version(branch):
     if git("cat-file", "-e", sha + "^{commit}", optional=True) is None:
         git("fetch", "--no-tags", "--no-auto-maintenance", REMOTE, ref)
         require(git("rev-parse", "FETCH_HEAD") == sha, "Branch moved during download. Try again.")
-    require(git("rev-parse", sha + ":compose.yaml") == COMPOSE,
+    require(git("rev-parse", sha + ":compose.yaml") == COMPOSE
+            and git("rev-parse", sha + ":images/Dockerfile") == SERVICE_BUILD,
             "Infrastructure changed. Automatic installation is blocked pending migration review.")
     return sha
 
@@ -146,6 +148,16 @@ def ready(port, address="127.0.0.1", path="/", seconds=60):
             conn.close()
         time.sleep(1)
     return False
+
+
+def verify_services():
+    for service in SERVICES:
+        name = f"secaudit-{service}-1"
+        actual = docker("inspect", name, "--format", "{{.Image}}")
+        expected = docker("image", "inspect", f"secaudit-{service}:latest",
+                          "--format", "{{.Id}}", optional=True)
+        require(expected and actual == expected,
+                "Service image changed. Complete the backed-up Compose migration before updating.")
 
 
 def ensure_stack(log):
@@ -326,6 +338,8 @@ def launch(branch, log, ask, offline=False):
     if preview:
         password = test_branch(sha, image, log)
         return PREVIEW, branch + "  " + sha[:12], password
+    if sha:
+        verify_services()
     ensure_stack(log)
     start_main(sha, image, state, log)
     version = sha or state["sha"]

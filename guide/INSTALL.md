@@ -1,5 +1,7 @@
 # First installation for a single local owner
 
+The patched stack builds its service images locally from pinned bases, Alpine packages and checksum-verified static assets. Keep the images folder alongside compose.yaml. Older launcher installations stop at the infrastructure check. Never bypass that check. Review [service changes](STAGE5_AUDIT.md) and rehearse recovery before a migration.
+
 Use this path only for a new installation. Existing users should keep their current setup. Never run these commands beside another SecAudit installation. Stop if the private folder, the Compose project named secaudit or either port already belongs to another installation. Use only a trusted Docker host. Anyone with Docker administrator rights can access stored reports and credentials.
 
 ## 1. Prepare the computer
@@ -50,7 +52,8 @@ In PowerShell use the commands below. In the Linux shell omit the leading ampers
 & $py -m unittest
 & $py configure.py init
 docker compose --env-file "$cfg" config --quiet
-docker compose --env-file "$cfg" up -d nginx celeryworker celerybeat
+docker compose --env-file "$cfg" build
+docker compose --env-file "$cfg" up -d --no-build nginx celeryworker celerybeat
 docker compose --env-file "$cfg" ps -a
 ~~~
 
@@ -66,7 +69,7 @@ On an empty installation the following helper creates one dedicated DefectDojo p
 
 ~~~powershell
 & $py first_product.py --project secaudit
-docker compose --env-file "$cfg" up -d --build --no-deps app
+docker compose --env-file "$cfg" up -d --no-build --no-deps app
 docker compose --env-file "$cfg" ps -a
 ~~~
 
