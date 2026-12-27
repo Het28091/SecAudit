@@ -111,20 +111,64 @@ def inventory(raw, kind, scope):
     return hosts
 
 
+class RecordError(ValueError):
+    """Only fixed, owner-safe explanations may cross the preview boundary."""
+
+
+def nuclei_origin(value, scope):
+    try:
+        return origin(value, scope)
+    except Excluded:
+        raise
+    except (TypeError, ValueError) as exc:
+        raise RecordError("Unsupported hostname format or invalid HTTP(S) URL.") from exc
+
+
+def nuclei_ip(value, scope):
+    if not isinstance(value, str) or "%" in value:
+        raise RecordError("Invalid IP address.")
+    # Some exports terminate a dotted IPv4 literal with a single root dot.
+    # Never remove it from an arbitrary host or ignore the IP scope check.
+    try:
+        ip = (ipaddress.IPv4Address(value[:-1]) if value.endswith(".")
+              else ipaddress.ip_address(value))
+    except ValueError as exc:
+        raise RecordError("Invalid IP address.") from exc
+    allowed_host(str(ip), scope)
+
+
 def nuclei(rows, scope, key):
     fields = LocalFields()
     result = []
     if not isinstance(rows, list):
         raise ValueError
     for item in rows:
+        if not isinstance(item, dict):
+            raise RecordError("Expected a JSON object for this record.")
+        if "type" in item and item["type"] not in ("http", "https"):
+            raise RecordError("Unsupported report type. Only HTTP and HTTPS records are supported.")
+        for field in ("type", "template-id", "matched-at"):
+            if not isinstance(item.get(field), str) or not item[field].strip():
+                raise RecordError("Missing or invalid required field: " + field)
+        info = item.get("info")
+        for field in ("name", "severity"):
+            if not isinstance(info, dict) or not isinstance(info.get(field), str) or not info[field].strip():
+                raise RecordError("Missing or invalid required field: info." + field)
         rule = advisory(key, item["template-id"])
-        target = origin(item["matched-at"], scope)
-        if "host" in item and urlsplit(origin(item["host"], scope)).hostname != urlsplit(target).hostname:
-            raise ValueError
+        target = nuclei_origin(item["matched-at"], scope)
+        if "host" in item and urlsplit(nuclei_origin(item["host"], scope)).hostname != urlsplit(target).hostname:
+            raise RecordError("Host and matched URL refer to different assets.")
         if "ip" in item:
-            allowed_host(item["ip"], scope)
-        level = severity(item["info"]["severity"], ("info", "low", "medium", "high", "critical"))
-        url = fields.url(item["matched-at"], target)
+            nuclei_ip(item["ip"], scope)
+        level = info["severity"]
+        if level not in ("info", "low", "medium", "high", "critical"):
+            raise RecordError("Unsupported severity label.")
+        try:
+            url = fields.url(item["matched-at"], target)
+        except UnicodeDecodeError as exc:
+            raise RecordError("URL path contains invalid UTF-8 after decoding.") from exc
+        except ValueError as exc:
+            raise RecordError("URL path cannot be safely retained.") from exc
         name = fields.text(item["info"]["name"])
         result.append({"template-id": rule, "matched-at": url, "type": "http",
                        "matcher-name": opaque(key, url),
@@ -132,8 +176,6 @@ def nuclei(rows, scope, key):
                                 "remediation": fields.text(item["info"].get("remediation") or
                                                            item["info"].get("solution") or "", prose=True),
                                 "description": name + "\nPath: " + urlsplit(url).path}})
-        if item.get("type") not in ("http", "https"):
-            raise ValueError
     return result, len(result)
 
 

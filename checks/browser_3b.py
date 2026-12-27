@@ -88,10 +88,16 @@ def exercise(page, dest, password, out):
     data[0]['matched-at']=data[0]['host']='https://library.example.test/'
     data[0]['info']['name']='Catalog notice'
     data[1]['matched-at']=data[1]['host']='https://private.example.test/'
+    invalid = dict(data[0])
+    invalid["matched-at"]="https://invalid_host/"
+    choose(json.dumps([invalid,dict(data[0],type='dns')]).encode(),(0,0,2))
+    expect(page.locator('#records')).to_contain_text('Unsupported hostname format')
+    expect(page.locator('#records')).to_contain_text('Unsupported report type')
     data.append({})
     raw=json.dumps(data).encode()
     choose(raw,(1,1,1),drop=True)
     expect(page.locator('#format')).to_contain_text('Nuclei JSON')
+    expect(page.locator('#records')).to_contain_text('Missing or invalid required field: type')
     snap('04-preview')
     assert not dest.calls and not dest.sent
     with patch('app.time') as clock:
