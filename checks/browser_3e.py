@@ -39,7 +39,10 @@ def exercise(page,password,out,db,dest):
     expect(page.locator(".cover")).to_contain_text("Unresolved imports · 1")
     expect(page.locator("body")).to_contain_text("HTTPS service")
     expect(page.locator(".cover ol li")).to_have_count(1)
-    expect(page.locator("table tbody tr")).to_have_count(5)
+    expect(page.locator("table tbody tr")).to_have_count(7)
+    for asset in ("192.0.2.1", "demo.example.test"):
+        zap = page.locator("tbody tr").filter(has_text=asset).filter(has_text="ZAP")
+        expect(zap).to_contain_text("Not tested")
     expect(page.locator("article").first).to_contain_text("Next step")
     expect(page.locator("article").first).to_contain_text("observation")
     assert page.evaluate("getComputedStyle(document.body).maxWidth") == "870px"

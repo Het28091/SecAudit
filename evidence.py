@@ -86,7 +86,7 @@ def coverage_matrix(pid, *, for_display=False):
     applicable = {}
     has_code = False
 
-    def register(asset, tool=None):
+    def register(asset, tool=None, *, web_service=False):
         # A filename may also look like a domain. Use provenance, not its suffix.
         tools = applicable.setdefault(asset, set())
         if tool in CODE_TOOLS:
@@ -97,8 +97,10 @@ def coverage_matrix(pid, *, for_display=False):
             ip_address(asset)
         except ValueError:
             tools.add("subfinder")
-        if tool in ("zap", "nuclei"):
-            tools.add("zap")  # Both web importers retain URL evidence.
+            if tool is None:  # Exact, non-excluded domain from project scope.
+                tools.add("zap")
+        if web_service or tool in ("zap", "nuclei"):
+            tools.add("zap")
 
     for item in scope.allow:
         if isinstance(item, str):
@@ -122,12 +124,23 @@ def coverage_matrix(pid, *, for_display=False):
         if tool in CODE_TOOLS and row["state"] == "Imported":
             has_code = True
         if "evidence" not in info:
-            uncertain.add(tool)
+            # An unattributed ZAP report remains Unknown in the legacy list.
+            # It cannot establish that any individual web asset was checked.
+            if tool != "zap":
+                uncertain.add(tool)
             legacy.append(dict(upload=row["id"], tool=tool, status="Unknown", state=row["state"]))
             continue
+        # A service guess or a familiar port number alone is not web evidence.
+        open_ports = set()
+        if tool == "nmap" and row["state"] == "Imported":
+            open_ports = {(host["asset"], port) for host in info.get("open_ports", [])
+                          for port in host["ports"]}
         for entry in entries(info, row["state"], now):
             asset, tool = entry["asset"], entry["tool"]
-            register(asset, tool)
+            web = any((asset, port) in open_ports and
+                      entry.get("reported_services", {}).get(port) in ("http", "https")
+                      for port in entry.get("confident_services", []))
+            register(asset, tool, web_service=web)
             latest[asset, tool] = dict(entry, upload=row["id"], state=row["state"])
             if for_display:
                 latest[asset, tool]["can_confirm"] = not any(

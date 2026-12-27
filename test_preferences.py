@@ -112,7 +112,7 @@ class SettingsTests(unittest.TestCase):
         self.assertIn("<b>Next step</b>",page)
         self.assertNotIn("<b>Fix</b>",page)
         self.assertIn("<thead>",page)
-        self.assertEqual(page.split("<tbody>")[1].split("</tbody>")[0].count("<tr>"),5)
+        self.assertEqual(page.split("<tbody>")[1].split("</tbody>")[0].count("<tr>"),7)
 
     def test_unconfirmed_and_limited_detail_match_log(self):
         page = self.report()
@@ -129,14 +129,37 @@ class SettingsTests(unittest.TestCase):
         self.assertEqual(history.count("Limited detail"),1)
         self.assertIn("could not verify what DefectDojo received",history)
 
+    def test_exact_domain_zap_before_import(self):
+        policy = dict(allow=["First.example.test", "second.example.test", "blocked.example.test",
+                             "*.wild.example.test", "192.0.2.2", "2001:db8::1"],
+                      exclude=["blocked.example.test"])
+        with closing(sqlite3.connect(self.path)) as db, db:
+            db.execute("UPDATE projects SET policy=? WHERE id=2", (json.dumps(policy),))
+            self.assertEqual(db.execute("SELECT count(*) FROM uploads WHERE project=2").fetchone()[0],0)
+        rows = self.client.get("/projects/2/coverage",base_url=BASE).json["coverage"]
+        self.assertEqual([(r["asset"],r["status"]) for r in rows if r["tool"]=="zap"],
+                         [("first.example.test","Not tested"),("second.example.test","Not tested")])
+        page = self.client.get("/reports/export?project=2",base_url=BASE).get_data(as_text=True)
+        self.assertEqual(page.count("<br>ZAP</td><td><b>Not tested</b>"),2)
+        with closing(sqlite3.connect(self.path)) as db, db:
+            db.execute("INSERT INTO uploads(project,state,metadata) VALUES(2,'Imported',?)",
+                       (json.dumps(dict(tool="zap-xml")),))
+            db.execute("INSERT INTO uploads(project,state,metadata) VALUES(2,'Imported',?)",
+                       (json.dumps(dict(tool="zap-xml",evidence=[dict(asset="first.example.test",
+                                                                    scope=["example"])])),))
+        updated = self.client.get("/projects/2/coverage",base_url=BASE).json
+        self.assertEqual(updated["legacy"][0]["status"],"Unknown")
+        self.assertEqual([(r["asset"],r["status"]) for r in updated["coverage"] if r["tool"]=="zap"],
+                         [("first.example.test","Unknown"),("second.example.test","Not tested")])
+
     def test_code_and_network_evidence_have_separate_gaps(self):
         notice = "No code or dependency report has been imported."
         self.assertEqual(self.report().count(notice),1)
         def tools():
             rows = self.client.get("/projects/1/coverage",base_url=BASE).json["coverage"]
             return {asset:{r["tool"] for r in rows if r["asset"]==asset} for asset in {r["asset"] for r in rows}}
-        self.assertEqual(tools(),{"192.0.2.1":{"nmap","nuclei"},
-                                  "demo.example.test":{"nmap","nuclei","subfinder"}})
+        self.assertEqual(tools(),{"192.0.2.1":{"nmap","nuclei","zap"},
+                                  "demo.example.test":{"nmap","nuclei","subfinder","zap"}})
         with closing(sqlite3.connect(self.path)) as db, db:
             for kind,asset in [("semgrep","src/demo.py"),("zap-xml","app.example.test")]:
                 db.execute("INSERT INTO uploads(project,state,metadata) VALUES(1,'Imported',?)",
