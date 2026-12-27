@@ -39,7 +39,7 @@ class Evidence(unittest.TestCase):
         self.assertEqual(row["source"], "Report")
         matrix = self.get("/projects/1/coverage").json["coverage"]
         self.assertIn(dict(row, upload=1, state="Imported"), matrix)
-        self.assertEqual(sum(item["status"]=="Not tested" for item in matrix), 6)
+        self.assertEqual([item["tool"] for item in matrix if item["status"]=="Not tested"], ["nuclei"])
         self.assertEqual(len(self.server.calls), calls)
         self.assertNotIn(b"PRIVATE", self.db.read_bytes())
 
@@ -132,8 +132,8 @@ class Evidence(unittest.TestCase):
                        (json.dumps({"tool": "semgrep"}),))
         response = self.get("/projects/1/coverage").json
         self.assertEqual(response["legacy"][0]["state"], "Unconfirmed")
-        self.assertEqual(next(item["status"] for item in response["coverage"]
-                              if item["tool"]=="semgrep"), "Unknown")
+        self.assertEqual(response["legacy"][0]["status"], "Unknown")
+        self.assertFalse(any(item["tool"]=="semgrep" for item in response["coverage"]))
 
     def test_formats_without_completion_are_unknown(self):
         tools = {"nmap"}

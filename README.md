@@ -310,3 +310,9 @@ The preview has synthetic data and no live destination. Connected status, creati
 Once this version is installed on main, start the app. Open interactive PowerShell on this computer in a trusted copy of the matching release. Run .\Reset-SecAudit.ps1 and enter the new password twice at the hidden prompts. The script targets the installed release in the local Docker Desktop Linux context. Docker access is privileged. There is no web reset or command-line password argument.
 
 Password changes and resets invalidate all sessions on their next request. The mounted hash initializes a fresh database only. Protect SQLite backups and the signing secret. A restored database includes the account state at backup time.
+
+### Report priorities and coverage
+
+Every report starts with up to three open findings ordered by effective priority, including overrides. The short list stays visible even if finding details are omitted. Fixed, risk accepted and false positive items stay out of this list. The separate reappearance count still calls for review. An open port is an observation and its advice is a next step. Unconfirmed means SecAudit could not verify receipt by DefectDojo. Use History before retrying. The limited-detail count counts each log record with detail notes once.
+
+Coverage gaps use retained asset evidence. IP addresses get Nmap and Nuclei, domains also get Subfinder, and reported web URLs add ZAP. Only code or dependency targets get Semgrep, Gitleaks and Trivy. These categories indicate applicability only. Missing evidence cannot prove completion. Unattributed legacy reports stay Unknown without adding unrelated checks to other asset types. No confirmed code report is indicated once in the coverage summary.

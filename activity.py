@@ -18,7 +18,7 @@ REASONS = {
     "Invalid or missing completion time": "The report has no valid start and finish times.",
     "Out of date": "The scan finished more than 30 days ago.",
     "Report declares run failure": "The tool reported that the run failed.",
-    "Import not confirmed": "This import has not been confirmed. Review its history.",
+    "Import not confirmed": "SecAudit could not verify what DefectDojo received. Check History before retrying.",
     "Owner evidence out of date": "Your confirmation is more than 30 days old.",
     "Owner attested listed scope": "You confirmed only the checks listed here.",
     "Incomplete host accounting": "The report does not account for every host.",
@@ -51,7 +51,7 @@ def imports(project):
         info = m.get("evidence", [])
         has_rows = bool(m.get("details") and (m.get("observations") or kind in ("semgrep","trivy")))
         notes = []
-        if not info:
+        if not info and row["state"] == "Imported" and "evidence" not in m:
             notes.append("This older import did not record checks by asset. Its coverage and completion cannot be verified.")
         if kind == "nmap":
             hosts = m.get("open_ports")
@@ -62,7 +62,7 @@ def imports(project):
                 notes.append("The original open ports cannot be verified for every host. A checked port may have been closed.")
         if row["state"] == "Imported" and not has_rows:
             notes.append("No matching local finding history is available. Individual changes and owner decisions cannot be reconstructed.")
-        if not m.get("details") and kind not in ("nmap","subfinder"):
+        if row["state"] == "Imported" and not m.get("details") and kind not in ("nmap","subfinder"):
             notes.append("This record has no saved finding locations, severity or fix text.")
         returned = m.get("returned_count",linked.get(row["id"]))
         if row["state"] == "Imported" and returned is None:
@@ -98,7 +98,7 @@ def install(app, dojo):
         pid = args.get("project",type=int)
         if "project" in args and pid not in [p["id"] for p in projects]:
             abort(404)
-        rows, legacy = [], 0
+        rows, legacy, has_code = [], 0, False
         for p in projects:
             if (pid is None and p["test"]) or (pid and p["id"] != pid):
                 continue
@@ -107,6 +107,7 @@ def install(app, dojo):
             elif view == "coverage":
                 matrix = coverage_matrix(p["id"], for_display=True)
                 legacy += len(matrix["legacy"])
+                has_code |= matrix["has_code"]
                 for r in matrix["coverage"]:
                     manual = r["source"] == "Owner manual confirmation"
                     reason = r["reason"]
@@ -135,4 +136,4 @@ def install(app, dojo):
             return request.path+"?"+urlencode({k:v for k,v in {**args.to_dict(),**changes}.items() if v})
         return render_template("activity.html",view=view,pid=pid,projects=projects,states=states,
             tools=TOOLS.values(),counts=counts,rows=filtered[20*(page-1):20*page],total=len(filtered),
-            page=page,pages=pages,link=link,legacy=legacy)
+            page=page,pages=pages,link=link,legacy=legacy,has_code=has_code)

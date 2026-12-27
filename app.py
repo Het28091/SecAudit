@@ -396,7 +396,7 @@ def create_app(database, key, password_hash, dojo, fingerprint_key):
                 g.db.execute("UPDATE uploads SET state='Unconfirmed', test=? WHERE id=?",
                              (test, uid))
             return {"id": uid, "coverage": "Unknown",
-                    "error": "Import unconfirmed. Reconcile in DefectDojo."}, 502
+                    "error": "Import unconfirmed. SecAudit could not verify what DefectDojo received. Check History before retrying."}, 502
         with g.db:
             info["returned_count"] = result["total"]
             g.db.execute("UPDATE uploads SET state='Imported',test=?,metadata=? WHERE id=?",

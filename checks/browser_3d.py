@@ -107,8 +107,8 @@ def exercise(page, password, out, db, dest):
     assert dest.writes == 5
     page.goto(base+"/coverage?project=1&tool=Nmap")
     page.locator("summary").first.click()
-    # Two unmatched assets retain Unknown because the legacy Nmap scope is missing.
-    expect(page.locator(".bands strong")).to_have_text(["1","1","1","4","28"])
+    # Only the web host lacks attributable Nmap evidence. Code files are separate.
+    expect(page.locator(".bands strong")).to_have_text(["1","1","1","3","7"])
     snap("05-coverage")
     page.goto(base+"/coverage?project=1&tool=ZAP&status=Unknown")
     page.locator("summary").first.click()

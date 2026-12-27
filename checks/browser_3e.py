@@ -38,6 +38,10 @@ def exercise(page,password,out,db,dest):
     page.get_by_text("Print / Save as PDF").click()
     expect(page.locator(".cover")).to_contain_text("Unresolved imports · 1")
     expect(page.locator("body")).to_contain_text("HTTPS service")
+    expect(page.locator(".cover ol li")).to_have_count(1)
+    expect(page.locator("table tbody tr")).to_have_count(5)
+    expect(page.locator("article").first).to_contain_text("Next step")
+    expect(page.locator("article").first).to_contain_text("observation")
     assert page.evaluate("getComputedStyle(document.body).maxWidth") == "870px"
     page.pdf(path=out/"full.pdf",prefer_css_page_size=True,print_background=True)
     page.go_back()
@@ -46,6 +50,7 @@ def exercise(page,password,out,db,dest):
     page.get_by_text("Print / Save as PDF").click()
     expect(page.locator(".cover")).to_contain_text("Unresolved imports · 0")
     expect(page.locator(".cover")).to_contain_text("Finding details")
+    expect(page.locator(".cover")).to_contain_text("No open findings need action.")
     page.pdf(path=out/"summary.pdf",prefer_css_page_size=True)
     with closing(sqlite3.connect(db)) as con, con:
         data = dict(tool="semgrep", details=[dict(rule="Example "+str(n), path="src/demo.py",
@@ -53,6 +58,7 @@ def exercise(page,password,out,db,dest):
         con.execute("INSERT INTO uploads(project,state,metadata) VALUES(1,'Imported',?)",(json.dumps(data),))
     page.goto(base+"/reports/export?project=1&include=findings")
     expect(page.locator(".cover")).to_contain_text("Local findings · 3001")
+    expect(page.locator(".cover ol li")).to_have_count(3)
     page.pdf(path=out/"large.pdf",prefer_css_page_size=True)
     page.goto(base+"/settings")
     new = secrets.token_hex(16)

@@ -23,6 +23,7 @@
 <div id="offline" class="notice" hidden>DefectDojo is unavailable. Local records are unchanged. Reconnect before checking an interrupted import.</div>
 {% if coverage %}
 <section class="bands coverage" aria-label="All checks before filters">{% for state in states %}<a class="panel" href="{{link(status=state,page=None)}}"><small>{{state}}</small><strong>{{counts[state]}}</strong></a>{% endfor %}</section>
+{% if not has_code %}<p>No code or dependency report has been imported.</p>{% endif %}
 {% if legacy %}<p>{{legacy}} older {{'import lacks' if legacy==1 else 'imports lack'}} asset evidence. <a href="/history{{'?project=' ~ pid if pid}}" class="backlink">View retained records →</a></p>{% endif %}
 {% elif counts['Unconfirmed'] or counts['RetryReady'] %}
 {% set pending = counts['Unconfirmed'] + counts['RetryReady'] %}<div class="notice"><b>{{pending}} {{'import needs' if pending==1 else 'imports need'}} attention</b> · <a class="backlink" href="{{link(status='Unconfirmed' if counts['Unconfirmed'] else 'RetryReady',tool=None,q=None,date=None,page=None,upload=None)}}">Review imports →</a></div>
@@ -63,6 +64,7 @@
 {% endif %}
 {% else %}
 <h2>What was saved</h2>
+{% if r.state=='Unconfirmed' %}<p>SecAudit could not verify what DefectDojo received. Check DefectDojo here before retrying.</p>{% endif %}
 <p>Recorded {{r.created}} UTC · {{r.time_label}} {{r.scan or 'unknown'}}</p>
 {% if r.state=='RetryReady' %}<p>The original report is required. Open its preview below and confirm only after checking the counts.</p>{% endif %}
 <p>Accepted {{r.accepted if r.accepted!=none else '—'}} · Excluded {{r.excluded if r.excluded!=none else '—'}} · Rejected {{r.rejected if r.rejected!=none else '—'}}</p>

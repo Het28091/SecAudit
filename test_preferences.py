@@ -75,6 +75,76 @@ class SettingsTests(unittest.TestCase):
         self.assertEqual(change([2],False),204)
         self.assertIn(b"Training lab",self.client.get("/reports",base_url=BASE).data)
 
+    def report(self):
+        url = "/reports/export?project=1&format=html&include=findings&include=log"
+        return self.client.get(url,base_url=BASE).get_data(as_text=True)
+
+    def test_first_actions_exclude_owner_decisions(self):
+        from flask import g
+        from results import collect
+        with closing(sqlite3.connect(self.path)) as db, db:
+            data = dict(tool="semgrep", details=[dict(rule="Example "+str(n), path="src/demo.py",
+                line=n, severity="ERROR", fix="Check input") for n in range(1,4)])
+            db.execute("INSERT INTO uploads(project,state,metadata) VALUES(1,'Imported',?)",
+                       (json.dumps(data),))
+            with self.app.app_context():
+                g.db = db
+                db.row_factory = sqlite3.Row
+                rows = collect(1)[0]
+        cover = self.report().split("</section>")[0]
+        self.assertIn("What to do first",cover)
+        self.assertEqual(cover.count("<li>"),3)
+        self.assertNotIn("HTTPS service",cover)
+        for row,action in zip(rows,["Mark fixed","Accept risk","False positive","Mark fixed"],strict=True):
+            answer = self.post(self.client,"/projects/1/results/"+row["identity"]+"/decision",
+                action=action,reason="Reviewed in ticket 32",confirm=True,upload=row["upload"],revision=0)
+            self.assertEqual(answer.status_code,201)
+        cover, body = self.report().split("</section>")
+        self.assertIn("No open findings need action.",cover)
+        self.assertNotIn("<li>",cover)
+        for status in ("Fixed","False positive","Risk accepted"):
+            self.assertIn(status,body)
+
+    def test_observations_precede_compact_coverage(self):
+        page = self.report()
+        self.assertLess(page.index("Finding details"),page.index("Coverage gaps"))
+        self.assertIn("An open port is an observation. It does not prove a vulnerability.",page)
+        self.assertIn("<b>Next step</b>",page)
+        self.assertNotIn("<b>Fix</b>",page)
+        self.assertIn("<thead>",page)
+        self.assertEqual(page.split("<tbody>")[1].split("</tbody>")[0].count("<tr>"),5)
+
+    def test_unconfirmed_and_limited_detail_match_log(self):
+        page = self.report()
+        self.assertIn("could not verify what DefectDojo received",page)
+        self.assertNotIn("This older import",page)
+        self.assertIn("Imports with limited detail · 0",page)
+        with closing(sqlite3.connect(self.path)) as db, db:
+            db.execute("INSERT INTO uploads(project,state,metadata) VALUES(1,'Imported',?)",
+                       (json.dumps(dict(tool="nmap",accepted=1)),))
+        page = self.report()
+        self.assertIn("Imports with limited detail · 1",page)
+        self.assertEqual(page.count("<b>Limited detail</b>"),1)
+        history = self.client.get("/history?project=1",base_url=BASE).get_data(as_text=True)
+        self.assertEqual(history.count("Limited detail"),1)
+        self.assertIn("could not verify what DefectDojo received",history)
+
+    def test_code_and_network_evidence_have_separate_gaps(self):
+        notice = "No code or dependency report has been imported."
+        self.assertEqual(self.report().count(notice),1)
+        def tools():
+            rows = self.client.get("/projects/1/coverage",base_url=BASE).json["coverage"]
+            return {asset:{r["tool"] for r in rows if r["asset"]==asset} for asset in {r["asset"] for r in rows}}
+        self.assertEqual(tools(),{"192.0.2.1":{"nmap","nuclei"},
+                                  "demo.example.test":{"nmap","nuclei","subfinder"}})
+        with closing(sqlite3.connect(self.path)) as db, db:
+            for kind,asset in [("semgrep","src/demo.py"),("zap-xml","app.example.test")]:
+                db.execute("INSERT INTO uploads(project,state,metadata) VALUES(1,'Imported',?)",
+                    (json.dumps(dict(tool=kind,evidence=[dict(asset=asset,scope=["example"])])),))
+        self.assertEqual(tools()["src/demo.py"],{"gitleaks","semgrep","trivy"})
+        self.assertEqual(tools()["app.example.test"],{"zap","nuclei","nmap","subfinder"})
+        self.assertNotIn(notice,self.report())
+
     def test_latest_revision_and_optional_history(self):
         with closing(sqlite3.connect(self.path)) as db, db:
             for level,fix in [("WARNING","Previous guidance"), ("ERROR","Revised guidance")]:
@@ -100,7 +170,10 @@ class SettingsTests(unittest.TestCase):
             for label in ("Unresolved imports · 1","Not tested","Coverage gaps","Coverage summary",
                           "Limitations","private.example.test","192.0.2.1","Exclusions","Omitted sections"):
                 self.assertIn(label,page)
-            self.assertEqual("HTTPS service" in page, bool(query))
+            cover, body = page.split("</section>")
+            self.assertIn("HTTPS service",cover)
+            self.assertEqual("HTTPS service" in body, bool(query))
+            self.assertEqual("<h2>Finding details</h2>" in body, bool(query))
             self.assertEqual("Omitted sections</b> · None" in page,bool(query))
 
 

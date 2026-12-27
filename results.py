@@ -42,7 +42,7 @@ def service_detail(asset, port, evidence):
             message = "Nmap suggested " + label + " (uncertain). " + SERVICES[name]
     if asset.startswith("127."):
         message += " This loopback scan does not show whether other computers can reach the service."
-    return title + " · Open port " + port, message
+    return title + " · Open port " + port, "An open port is an observation. It does not prove a vulnerability. " + message
 
 
 def legacy_ports(meta, key):

@@ -21,7 +21,7 @@
 <article class="panel"><p class="eyebrow">LATEST REPORT · {{focus.at}} UTC</p>
 <h2>What was reported</h2><p>{{focus.message or 'Review the reported location and confirm the impact before taking action.'}}</p>
 {% if focus.reference %}<small>Redacted reference · {{focus.reference}}</small>{% endif %}
-<h2>Suggested fix</h2><p>{{focus.fix}}</p></article>
+<h2>{{'Next step' if focus.tool=='Nmap' else 'Suggested fix'}}</h2><p>{{focus.fix}}</p></article>
 <article class="panel timeline"><h2>Decision history</h2>
 {% for e in focus.events|reverse %}<div><small>{{e.created}} UTC · SecAudit only</small><b>{{e.action}} → {{e.status}}</b>
 {% if e.priority %} · {{e.priority}} priority{% endif %}<p>{{e.reason}}</p></div>

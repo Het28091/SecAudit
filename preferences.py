@@ -69,7 +69,7 @@ def sample(database):
 
 def snapshot(project, selected):
     pid = project["id"]
-    rows, incomplete = collect(pid)
+    rows, _ = collect(pid)
     rows.sort(key=lambda x: (not x["review"], LEVELS.index(x["priority"]), -x["upload"]))
     matrix = coverage_matrix(pid)
     log = list(imports(project))
@@ -77,7 +77,9 @@ def snapshot(project, selected):
     earlier = [json.loads(r[0]) for r in g.db.execute(
         "SELECT previous FROM scope_changes WHERE project=? ORDER BY id", (pid,))]
     return render_template("snapshot.html", project=project, policy=json.loads(project["policy"]),
-        earlier=earlier, rows=rows, incomplete=incomplete, matrix=matrix, log=log, pending=pending,
+        earlier=earlier, rows=rows, matrix=matrix, log=log, pending=pending,
+        first=[r for r in rows if r["status"] == "Open"][:3],
+        limited=sum(bool(r["notes"]) for r in log),
         counts=Counter(r["status"] for r in matrix["coverage"]), states=STATES,
         priorities=Counter(r["priority"] for r in rows), levels=LEVELS,
         tools=TOOLS, reasons=REASONS, utc=utc, selected=selected,

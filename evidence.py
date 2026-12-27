@@ -1,5 +1,6 @@
 """Coverage for retained report evidence only. No remote requests."""
 import json
+from ipaddress import ip_address
 import time
 from urllib.parse import urlsplit
 
@@ -7,6 +8,7 @@ from flask import abort, g, request
 from policy import Scope
 
 TOOLS = ("nmap", "subfinder", "nuclei", "zap", "semgrep", "gitleaks", "trivy")
+CODE_TOOLS = frozenset(("semgrep", "gitleaks", "trivy"))
 WINDOW = 30 * 86400
 
 
@@ -81,7 +83,23 @@ def coverage_matrix(pid, *, for_display=False):
     if not project:
         abort(404)
     scope = Scope(**json.loads(project["policy"]))
-    assets = set()
+    applicable = {}
+    has_code = False
+
+    def register(asset, tool=None):
+        # A filename may also look like a domain. Use provenance, not its suffix.
+        tools = applicable.setdefault(asset, set())
+        if tool in CODE_TOOLS:
+            tools.update(CODE_TOOLS)
+            return
+        tools.update(("nmap", "nuclei"))
+        try:
+            ip_address(asset)
+        except ValueError:
+            tools.add("subfinder")
+        if tool in ("zap", "nuclei"):
+            tools.add("zap")  # Both web importers retain URL evidence.
+
     for item in scope.allow:
         if isinstance(item, str):
             if item.startswith("*."):
@@ -92,7 +110,7 @@ def coverage_matrix(pid, *, for_display=False):
         else:
             continue
         if not scope.reason([asset]):
-            assets.add(str(asset))
+            register(str(asset))
     latest, legacy = {}, []
     uncertain = set()
     now = time.time()
@@ -100,14 +118,16 @@ def coverage_matrix(pid, *, for_display=False):
         if row["state"] in ("Discarded", "Retried"):
             continue
         info = json.loads(row["metadata"])
+        tool = info["tool"].lower().split("-")[0]
+        if tool in CODE_TOOLS and row["state"] == "Imported":
+            has_code = True
         if "evidence" not in info:
-            tool = info["tool"].lower().split("-")[0]
             uncertain.add(tool)
             legacy.append(dict(upload=row["id"], tool=tool, status="Unknown", state=row["state"]))
             continue
         for entry in entries(info, row["state"], now):
             asset, tool = entry["asset"], entry["tool"]
-            assets.add(asset)
+            register(asset, tool)
             latest[asset, tool] = dict(entry, upload=row["id"], state=row["state"])
             if for_display:
                 latest[asset, tool]["can_confirm"] = not any(
@@ -121,11 +141,11 @@ def coverage_matrix(pid, *, for_display=False):
             current.update(source="Owner manual confirmation", finished=row["finished"],
                            report_status=current["status"], status="Tested" if fresh else "Unknown",
                            reason="Owner attested listed scope" if fresh else "Owner evidence out of date")
-    return {"project": pid, "freshness_days": WINDOW // 86400, "legacy": legacy,
+    return {"project": pid, "freshness_days": WINDOW // 86400, "legacy": legacy, "has_code": has_code,
             "coverage": [latest.get((asset, tool), dict(asset=asset, tool=tool, scope=[],
                          status="Unknown" if tool in uncertain else "Not tested",
                          source="None", reason="No attributed evidence"))
-                         for asset in sorted(assets) for tool in TOOLS]}
+                         for asset in sorted(applicable) for tool in TOOLS if tool in applicable[asset]]}
 
 
 def install(app):
