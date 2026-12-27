@@ -305,3 +305,7 @@ Baseline 98895aa and candidate processed the same 43 historical records in memor
 | Total | 6 | 37 | 7 | 36 |
 
 Zero excluded both times. One additional HTTP record passes after strict IPv4 validation strips one terminal dot and checks the normalized address against scope. The other dotted address also has invalid URL path UTF-8. Remaining rejects are 25 unsupported hostnames (24 single labels containing underscores and one other single label), 10 unsupported types (4 SSL, 3 DNS, 2 JavaScript, 1 network), and that one invalid encoding. Preserve the restrictions. Synthetic equivalents in test_compatibility.py cover both JSON encodings, excluded and malformed IPs, and marker removal. Chromium checks/browser_3b.py verifies the owner sees distinct rejection reasons.
+
+## Stage 5 rehearsal
+
+See the [clean container, restore, guide and background-service record](guide/REHEARSAL.md). The independent participant and native OS checks were replaced by container testing and self-review at owner request. Release approval is outstanding.
