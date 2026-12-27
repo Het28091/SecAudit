@@ -33,10 +33,11 @@
 <label>Project <select name="project" required><option value="">Choose a project</option>{% for p in projects %}<option value="{{p.id}}" {{'selected' if pid==p.id}}>{{p.name}}{{' · Test' if p.test}}</option>{% endfor %}</select></label>
 <label>Start with <select id="preset"><option>Full report</option><option>Executive summary</option><option>Custom</option></select></label>
 {% for k,label in options.items() %}<label class="check"><input type="checkbox" name="include" value="{{k}}" checked>{{label}}</label>{% endfor %}
-<p>Omitted sections are named on page one.</p></section>
+<label>Finding layout<select name="layout" id="layout"><option value="grouped">Group repeated findings</option><option value="individual">Show every finding separately</option></select></label>
+<p>Groups share guidance and list every location and decision. Page one always shows up to three actions, even when details are omitted.</p></section>
 <section class="panel"><p class="eyebrow">ALWAYS INCLUDED</p><h2>Coverage and gaps</h2>
 <p>Every report lists priorities, unresolved imports, scope, exclusions and limitations.</p>
-<p>To save a PDF, open the print view and choose Save as PDF in your browser. Keep all pages.</p>
+<p>Open the print view, use the print button at the top, then choose Save as PDF as the destination. Keep all pages.</p>
 <button value="print">Print / Save as PDF</button> <button class="quiet" value="html">Download HTML</button>
 <p>Keep exports private. They can contain asset names, paths and owner notes.</p></section></form>
 {% else %}<p>Choose or create a visible project on Home first.</p>{% endif %}

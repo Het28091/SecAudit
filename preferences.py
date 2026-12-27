@@ -48,7 +48,7 @@ def reset(database):
     print("Password changed. All owner sessions ended.")
 
 
-def sample(database):
+def sample(database, *, repeated=False):
     # Only used in the separately mounted, synthetic branch preview.
     with closing(sqlite3.connect(database)) as db, db:
         if db.execute("SELECT 1 FROM projects").fetchone():
@@ -66,11 +66,39 @@ def sample(database):
         db.execute("INSERT INTO uploads(project,state,metadata) VALUES(1,'Unconfirmed',?)",
                    (json.dumps(dict(tool="semgrep", accepted=1, evidence=[])),))
 
+        if repeated:
+            # Keep existing examples available alongside a grouped-report example.
+            db.execute("INSERT INTO projects VALUES(3,'Report examples',3,?)", (policy,))
+            db.execute("INSERT INTO test_projects VALUES(3)")
+            repeated_report = dict(tool="semgrep", accepted=24, returned_count=24, excluded=[], rejected=[],
+                details=[dict(rule="Form validation", path="src/forms.py", line=i,
+                              severity="ERROR" if i==1 else "WARNING", fix="Check the form length.")
+                         for i in range(1,25)],
+                evidence=[dict(asset="src/forms.py",scope=["Form validation · lines 1–24"])])
+            db.execute("INSERT INTO uploads(project,state,metadata) VALUES(3,'Imported',?)",
+                       (json.dumps(repeated_report),))
+
+
+def group_findings(rows, grouped):
+    """Group only matching guidance within this project. Never merge identities."""
+    buckets = {}
+    for row in rows:
+        key = row["identity"]
+        rule = row.get("web_rule") or row["rule"]
+        if grouped and (rule or row["tool"] == "Nmap"):
+            key = (row["tool"], rule, row["name"], row["message"], row["fix"])
+        buckets.setdefault(key, []).append(row)
+    return list(buckets.values())
+
 
 def snapshot(project, selected):
     pid = project["id"]
     rows, _ = collect(pid)
     rows.sort(key=lambda x: (not x["review"], LEVELS.index(x["priority"]), -x["upload"]))
+    grouped = request.args.get("layout") == "grouped" and "findings" in selected
+    groups = group_findings(rows, grouped)
+    first = [next((r for r in group if r["status"] == "Open"), None) for group in groups]
+    first = sorted((r for r in first if r), key=lambda r: LEVELS.index(r["priority"]))[:3]
     matrix = coverage_matrix(pid)
     log = list(imports(project))
     pending = [r for r in log if r["state"] in ("Unconfirmed", "Pending", "RetryReady")]
@@ -78,7 +106,7 @@ def snapshot(project, selected):
         "SELECT previous FROM scope_changes WHERE project=? ORDER BY id", (pid,))]
     return render_template("snapshot.html", project=project, policy=json.loads(project["policy"]),
         earlier=earlier, rows=rows, matrix=matrix, log=log, pending=pending,
-        first=[r for r in rows if r["status"] == "Open"][:3],
+        first=first, groups=groups, grouped=grouped,
         limited=sum(bool(r["notes"]) for r in log),
         counts=Counter(r["status"] for r in matrix["coverage"]), states=STATES,
         priorities=Counter(r["priority"] for r in rows), levels=LEVELS,
@@ -90,7 +118,7 @@ def snapshot(project, selected):
 def install(app, database):
     preview = Path("/preview-password").is_file() and not Path("/run/secrets/token").exists()
     if preview:
-        sample(database)
+        sample(database, repeated=True)
 
     @app.get("/settings")
     def settings():

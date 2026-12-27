@@ -182,6 +182,61 @@ class SettingsTests(unittest.TestCase):
         self.assertNotIn("Previous guidance",page)
         self.assertIn(b"Previous guidance",self.client.get(path+"&include=changes",base_url=BASE).data)
 
+    def test_grouped_report_preserves_decisions_and_offline_privacy(self):
+        from flask import g
+        from results import collect
+        with closing(sqlite3.connect(self.path)) as db, db:
+            details = [dict(rule="Form validation",path="src/forms.py",line=i,
+                severity="WARNING" if i==1 else "ERROR",fix="Check the form length." if i<3 else "Other fix")
+                for i in range(1,4)]
+            db.execute("INSERT INTO uploads(project,state,metadata) VALUES(1,'Imported',?)",
+                       (json.dumps(dict(tool="semgrep", details=details)),))
+            with self.app.app_context():
+                g.db = db
+                db.row_factory = sqlite3.Row
+                row = next(r for r in collect(1)[0] if r["location"].endswith("line 2"))
+        answer = self.post(self.client,"/projects/1/results/"+row["identity"]+"/decision",
+            action="Accept risk",reason="Reviewed in ticket 32",confirm=True,upload=row["upload"],revision=0)
+        self.assertEqual(answer.status_code,201)
+        path = "/reports/export?project=1&include=findings&layout=grouped"
+        page = self.client.get(path,base_url=BASE).get_data(as_text=True)
+        self.assertIn("4 findings in 3 groups",page)
+        self.assertIn("2 occurrences",page)
+        self.assertIn("Risk accepted",page)
+        self.assertIn("Medium · Open",page)
+        self.assertIn("High · Risk accepted",page)
+        self.assertIn(row["identity"],page)
+        self.assertNotIn(row["identity"],self.client.get(path+"&format=html",base_url=BASE).get_data(as_text=True))
+        self.assertNotIn("occurrences</h3>",self.report())
+        self.assertEqual(self.report().count("Check the form length."),3)  # two detail rows and one cover recommendation
+
+    def test_grouping_requires_same_rule_tool_message_and_fix(self):
+        from preferences import group_findings
+        row = dict(tool="ZAP",name="Example",rule="1",message="Example",fix="Review")
+        rows = [dict(row,identity="a"),dict(row,identity="b")]
+        for key in ("tool","name","rule","message","fix"):
+            rows.append({**row,key:"Other","identity":key})
+        rows.extend(dict(row,rule=None,identity=x) for x in ("old1","old2"))
+        self.assertEqual([len(group) for group in group_findings(rows,True)],[2]+[1]*7)
+        self.assertEqual(len(group_findings(rows,False)),len(rows))
+
+    def test_expired_session_requires_login_for_report_and_settings(self):
+        from datetime import timedelta
+        self.app.config["PERMANENT_SESSION_LIFETIME"] = timedelta(seconds=-1)
+        for url in ("/reports/export?project=1&include=findings", "/settings"):
+            self.assertEqual(self.client.get(url,base_url=BASE).status_code,401)
+
+    def test_preview_grouped_project_is_separate(self):
+        path = self.path.with_name("preview.db")
+        app = create_app(path,*self.args[1:])
+        sample(path,repeated=True)
+        client = app.test_client()
+        self.post(client,"/login",password=self.password)
+        page = client.get("/reports/export?project=3&include=findings&layout=grouped",base_url=BASE)
+        self.assertIn(b"24 occurrences",page.data)
+        self.assertEqual(page.data.count(b'class="review" href="/results?'),24)
+        self.assertNotIn(b"Report examples",self.client.get("/reports",base_url=BASE).data)
+
     def test_required_report_and_html(self):
         with closing(sqlite3.connect(self.path)) as db, db:
             db.execute("UPDATE projects SET name='<script>alert(1)</script>' WHERE id=1")

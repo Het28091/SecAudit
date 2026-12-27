@@ -133,6 +133,7 @@
   el('next').onclick=()=>{page++; display();};
   el('choose').onclick=()=>el('file').click();
   el('file').onchange=event=>{preview(event.target.files); event.target.value='';};
+  el('choose').disabled=false;
   el('drop').ondragover=e=>{e.preventDefault();el('drop').classList.add('drag');};
   el('drop').ondragleave=()=>el('drop').classList.remove('drag');
   el('drop').ondrop=e=>{e.preventDefault(); el('drop').classList.remove('drag'); preview(e.dataTransfer.files);};

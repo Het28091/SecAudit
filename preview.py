@@ -292,6 +292,9 @@ def review(kind, raw, scope, key, root=None, known=(), latest=None):
         info.update(schema=2, details=snapshot(kind, combine(kind, rows)) if rows else [])
         if kind.startswith("nuclei-") or kind == "zap-xml":
             from urllib.parse import urlsplit
+            # Keep identifiers separate from revision values and upload digests.
+            info["web_rules"] = [row.findtext("alerts/alertitem/pluginid") if kind == "zap-xml"
+                                 else row["template-id"] for row in rows]
             info["locations"] = [urlsplit(row.get("name") if kind == "zap-xml"
                                           else row["matched-at"]).netloc for row in rows]
     info["evidence"] = observations(kind, rows, info)

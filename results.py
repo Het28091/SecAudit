@@ -95,6 +95,9 @@ def records(meta, key):
             if index < len(titles) and titles[index]:
                 detail["name"] = titles[index]
             detail["source"] = kind.split("-")[0]
+            rules = meta.get("web_rules", [])
+            if index < len(rules):
+                detail["web_rule"] = rules[index]
             if index < len(locations):
                 detail["asset"] = locations[index]
             yield obs["identity"], detail
@@ -152,6 +155,7 @@ def collect(pid=None, upload=None):
                 obj = found.setdefault((p, identity), dict(project=p, project_name=project["name"],
                     tool=tool, identity=identity, history=[], events=events[identity], imports=[]))
                 obj["imports"].append(row["id"])
+                obj["web_rule"] = detail.get("web_rule")
                 data = describe(detail)
                 if not obj["history"] or data != obj["history"][-1]["data"]:
                     obj["history"].append(dict(at=row["created"], data=data))

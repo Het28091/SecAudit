@@ -40,7 +40,11 @@
 {% if pending %}<article class="notice"><b>Imports to resolve · {{pending}}</b><p><a class="backlink" href="/history?project={{project.id}}">Review import history</a>. Scope editing is paused.</p></article>{% endif %}</div></section>
 <p class="foot">Coverage counts use saved asset and tool records. Ranges and wildcards are not expanded.</p>
 {% else %}
-<article class="panel empty"><h2>Create your first project</h2><p>Choose a name, then define what belongs here.</p></article>
+<article class="panel empty"><h2>Create your first project</h2><p>Start with an existing report. A website link alone cannot create findings.</p>
+<ol><li>Choose <b>+ New project</b> and enter the domains or IPs that belong here.</li>
+<li>Upload one file at a time. Review the counts before confirming.</li>
+<li>Open Results and Coverage, then use Reports to save a PDF.</li></ol>
+<p>Creating a project needs the local DefectDojo service. The isolated preview uses example projects instead.</p></article>
 {% endif %}
 {% endif %}
 </main></div></div>
@@ -50,9 +54,9 @@
 <div id="identity">
 <label for="name">Project name</label><input id="name" maxlength="80" required placeholder="Juniper Library">
 <p>SecAudit will create a dedicated engagement in DefectDojo when you save. Your project name and scope stay local.</p>
-<label class="check"><input type="checkbox" id="test"> This is a test project</label></div>
+<label class="check"><input type="checkbox" id="test"> This is a test project (excluded from All projects)</label></div>
 <div id="scope" hidden>
-<p>Enter one rule per line or separate rules with commas.</p>
+<p>Enter one rule per line. For https://demo.example.test/login enter only demo.example.test. Add IP addresses separately if the report lists them.</p>
 <label for="allow">Allowed domains, IP addresses and ranges</label>
 <textarea id="allow" required rows="4" placeholder="*.example.test&#10;192.0.2.10&#10;198.51.100.0/28">{{policy.allow|join('\n') if policy}}</textarea>
 <small>Use CIDR for ranges. A wildcard includes one level only.</small>

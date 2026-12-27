@@ -96,3 +96,4 @@ button:disabled{cursor:default;opacity:.55}
 .preferences select,.preferences input{width:100%;margin-top:6px}
 .preferences button{margin-top:20px;white-space:normal}
 .preferences [role=alert]:not(:empty){padding:15px;border:2px solid currentColor}
+.empty ol{max-width:560px;text-align:left;margin:20px auto;padding-left:25px}.empty li{padding:5px 0}
