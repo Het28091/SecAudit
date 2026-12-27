@@ -39,7 +39,7 @@ class Evidence(unittest.TestCase):
         self.assertEqual(row["source"], "Report")
         matrix = self.get("/projects/1/coverage").json["coverage"]
         self.assertIn(dict(row, upload=1, state="Imported"), matrix)
-        self.assertEqual(sum(item["status"]=="Not tested" for item in matrix), 6)
+        self.assertEqual([item["tool"] for item in matrix if item["status"]=="Not tested"], ["nuclei"])
         self.assertEqual(len(self.server.calls), calls)
         self.assertNotIn(b"PRIVATE", self.db.read_bytes())
 
@@ -94,6 +94,24 @@ class Evidence(unittest.TestCase):
         self.assertEqual(export["coverage"], "Unknown")
         self.assertFalse(self.server.calls)
 
+    def test_zap_requires_reported_web_service_on_same_open_port(self):
+        self.setup_project()
+        records = []
+        for i, (service, method, confidence) in enumerate([
+                ("http","probed",10), ("https","probed",10), ("https","table",10),
+                ("http","probed",8), ("ssh","probed",10), ("https","probed",10)], 1):
+            state = "closed" if i == 6 else "open"
+            records.append(f'<host><status state="up"/><address addrtype="ipv4" addr="192.0.2.{i}"/>'
+                f'<ports><port protocol="tcp" portid="{8000+i}"><state state="{state}"/>'
+                f'<service name="{service}" method="{method}" conf="{confidence}"/></port>'
+                '<port protocol="tcp" portid="443"><state state="open"/></port></ports></host>')
+        raw = (f'<nmaprun scanner="nmap" start="{int(time.time())-60}">' + ''.join(records) + '</nmaprun>').encode()
+        self.assertEqual(self.upload(raw).status_code,201)
+        matrix = self.get("/projects/1/coverage").json["coverage"]
+        self.assertEqual(len([r for r in matrix if r["tool"]=="nmap"]),6)
+        self.assertEqual([(r["asset"],r["status"]) for r in matrix if r["tool"]=="zap"],
+                         [("192.0.2.1","Not tested"),("192.0.2.2","Not tested")])
+
     def test_service_labels_are_local_only(self):
         self.setup_project()
         raw = report().replace(b'</port>', b'<service name="https" product="PRIVATE"/></port>', 1)
@@ -132,8 +150,8 @@ class Evidence(unittest.TestCase):
                        (json.dumps({"tool": "semgrep"}),))
         response = self.get("/projects/1/coverage").json
         self.assertEqual(response["legacy"][0]["state"], "Unconfirmed")
-        self.assertEqual(next(item["status"] for item in response["coverage"]
-                              if item["tool"]=="semgrep"), "Unknown")
+        self.assertEqual(response["legacy"][0]["status"], "Unknown")
+        self.assertFalse(any(item["tool"]=="semgrep" for item in response["coverage"]))
 
     def test_formats_without_completion_are_unknown(self):
         tools = {"nmap"}

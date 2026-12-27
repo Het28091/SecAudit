@@ -1,5 +1,6 @@
 """Coverage for retained report evidence only. No remote requests."""
 import json
+from ipaddress import ip_address
 import time
 from urllib.parse import urlsplit
 
@@ -7,6 +8,7 @@ from flask import abort, g, request
 from policy import Scope
 
 TOOLS = ("nmap", "subfinder", "nuclei", "zap", "semgrep", "gitleaks", "trivy")
+CODE_TOOLS = frozenset(("semgrep", "gitleaks", "trivy"))
 WINDOW = 30 * 86400
 
 
@@ -81,7 +83,25 @@ def coverage_matrix(pid, *, for_display=False):
     if not project:
         abort(404)
     scope = Scope(**json.loads(project["policy"]))
-    assets = set()
+    applicable = {}
+    has_code = False
+
+    def register(asset, tool=None, *, web_service=False):
+        # A filename may also look like a domain. Use provenance, not its suffix.
+        tools = applicable.setdefault(asset, set())
+        if tool in CODE_TOOLS:
+            tools.update(CODE_TOOLS)
+            return
+        tools.update(("nmap", "nuclei"))
+        try:
+            ip_address(asset)
+        except ValueError:
+            tools.add("subfinder")
+            if tool is None:  # Exact, non-excluded domain from project scope.
+                tools.add("zap")
+        if web_service or tool in ("zap", "nuclei"):
+            tools.add("zap")
+
     for item in scope.allow:
         if isinstance(item, str):
             if item.startswith("*."):
@@ -92,7 +112,7 @@ def coverage_matrix(pid, *, for_display=False):
         else:
             continue
         if not scope.reason([asset]):
-            assets.add(str(asset))
+            register(str(asset))
     latest, legacy = {}, []
     uncertain = set()
     now = time.time()
@@ -100,14 +120,27 @@ def coverage_matrix(pid, *, for_display=False):
         if row["state"] in ("Discarded", "Retried"):
             continue
         info = json.loads(row["metadata"])
+        tool = info["tool"].lower().split("-")[0]
+        if tool in CODE_TOOLS and row["state"] == "Imported":
+            has_code = True
         if "evidence" not in info:
-            tool = info["tool"].lower().split("-")[0]
-            uncertain.add(tool)
+            # An unattributed ZAP report remains Unknown in the legacy list.
+            # It cannot establish that any individual web asset was checked.
+            if tool != "zap":
+                uncertain.add(tool)
             legacy.append(dict(upload=row["id"], tool=tool, status="Unknown", state=row["state"]))
             continue
+        # A service guess or a familiar port number alone is not web evidence.
+        open_ports = set()
+        if tool == "nmap" and row["state"] == "Imported":
+            open_ports = {(host["asset"], port) for host in info.get("open_ports", [])
+                          for port in host["ports"]}
         for entry in entries(info, row["state"], now):
             asset, tool = entry["asset"], entry["tool"]
-            assets.add(asset)
+            web = any((asset, port) in open_ports and
+                      entry.get("reported_services", {}).get(port) in ("http", "https")
+                      for port in entry.get("confident_services", []))
+            register(asset, tool, web_service=web)
             latest[asset, tool] = dict(entry, upload=row["id"], state=row["state"])
             if for_display:
                 latest[asset, tool]["can_confirm"] = not any(
@@ -121,11 +154,11 @@ def coverage_matrix(pid, *, for_display=False):
             current.update(source="Owner manual confirmation", finished=row["finished"],
                            report_status=current["status"], status="Tested" if fresh else "Unknown",
                            reason="Owner attested listed scope" if fresh else "Owner evidence out of date")
-    return {"project": pid, "freshness_days": WINDOW // 86400, "legacy": legacy,
+    return {"project": pid, "freshness_days": WINDOW // 86400, "legacy": legacy, "has_code": has_code,
             "coverage": [latest.get((asset, tool), dict(asset=asset, tool=tool, scope=[],
                          status="Unknown" if tool in uncertain else "Not tested",
                          source="None", reason="No attributed evidence"))
-                         for asset in sorted(assets) for tool in TOOLS]}
+                         for asset in sorted(applicable) for tool in TOOLS if tool in applicable[asset]]}
 
 
 def install(app):

@@ -83,7 +83,7 @@ def create_project(dojo, name, policy, test):
 def lookup(pid):
     return g.db.execute("""
         SELECT projects.*, coalesce((SELECT max(id) FROM scope_changes WHERE project=projects.id),0) version
-        FROM projects WHERE id=?""", (pid,)).fetchone()
+        FROM projects WHERE id=? AND id NOT IN (SELECT project FROM visibility WHERE hidden=1)""", (pid,)).fetchone()
 
 
 def overview(pid):
@@ -104,7 +104,7 @@ def install(app):
         if not session.get("owner") or not session.get("nonce"):
             return render_template("login.html")
         projects = g.db.execute("""SELECT id,name,test_projects.project IS NOT NULL AS test
-            FROM projects LEFT JOIN test_projects ON project=id ORDER BY name COLLATE NOCASE""").fetchall()
+            FROM projects LEFT JOIN test_projects ON project=id WHERE id NOT IN (SELECT project FROM visibility WHERE hidden=1) ORDER BY name COLLATE NOCASE""").fetchall()
         selected = request.args.get("project", type=int)
         project = lookup(selected if selected is not None else projects[0]["id"]) if projects else None
         if not project and selected is not None:

@@ -1,0 +1,43 @@
+{% extends "base.html" %}
+{% block title %}{{ view|title }}{% endblock %}
+{% block body %}
+<script src="/static/preferences.js" defer></script>
+<div class="layout">{% include "navigation.html" %}
+<div class="main"><header>Local workspace {{theme()}}<button class="quiet" id="logout">Sign out</button></header>
+<main class="content preferences">
+<p class="eyebrow">SECAUDIT &nbsp; / &nbsp; OWNER WORKSPACE</p>
+<h1>{{view|title}}</h1>
+<p role="alert"></p>
+{% if view=='settings' %}
+<p class="subtitle">Choose your theme above. It stays in this browser.</p>
+<div class="dashboard">
+<div><section class="panel"><h2>System status</h2>
+<p>SecAudit · {{'Isolated preview' if preview else 'Local installation'}} · {{version or 'Build ID unavailable'}}</p>
+<p>Local database · Connected</p><p id="health">DefectDojo · Checking connection…</p></section>
+<section class="panel"><h2>Test projects</h2><p>Hide test projects from the workspace. All imports and decisions stay on this computer.</p>
+{% for hidden in (0,1) %}<form class="visibility" data-hidden="{{hidden}}">
+{% for t in tests if t.hidden==hidden %}<label class="check"><input type="checkbox" value="{{t.id}}">{{t.name}} · {{'Hidden' if hidden else 'Visible'}}</label>
+{% else %}<p>No {{'hidden' if hidden else 'visible'}} test projects.</p>{% endfor %}
+{% if tests|selectattr('hidden','equalto',hidden)|list %}<button class="quiet">{{'Restore' if hidden else 'Hide'}} selected</button>{% endif %}
+</form>{% endfor %}</section></div>
+<form id="change" class="panel"><h2>Change password</h2>
+<p>This signs you out on every device. Use 16 to 256 characters.</p>
+{% for key,label in [('current','Current password'),('new','New password'),('repeat','Repeat new password')] %}
+<label>{{label}}<input type="password" name="{{key}}" autocomplete="{{'current' if key=='current' else 'new'}}-password" required {% if key!='current' %}minlength="16" maxlength="256"{% endif %}></label>{% endfor %}
+<button>Change and sign out</button>
+<p>Forgot your password? Use the local Windows reset instructions in the README. There is no web reset.</p></form></div>
+{% else %}
+<p class="subtitle">Create a private snapshot from your latest local records. No connection to DefectDojo is required.</p>
+{% if projects %}
+<form class="dashboard" id="publish"><section class="panel"><h2>Report contents</h2>
+<label>Project <select name="project" required><option value="">Choose a project</option>{% for p in projects %}<option value="{{p.id}}" {{'selected' if pid==p.id}}>{{p.name}}{{' · Test' if p.test}}</option>{% endfor %}</select></label>
+<label>Start with <select id="preset"><option>Full report</option><option>Executive summary</option><option>Custom</option></select></label>
+{% for k,label in options.items() %}<label class="check"><input type="checkbox" name="include" value="{{k}}" checked>{{label}}</label>{% endfor %}
+<p>Omitted sections are named on page one.</p></section>
+<section class="panel"><p class="eyebrow">ALWAYS INCLUDED</p><h2>Coverage and gaps</h2>
+<p>Every report lists priorities, unresolved imports, scope, exclusions and limitations.</p>
+<p>To save a PDF, open the print view and choose Save as PDF in your browser. Keep all pages.</p>
+<button value="print">Print / Save as PDF</button> <button class="quiet" value="html">Download HTML</button>
+<p>Keep exports private. They can contain asset names, paths and owner notes.</p></section></form>
+{% else %}<p>Choose or create a visible project on Home first.</p>{% endif %}
+{% endif %}</main></div></div>{% endblock %}

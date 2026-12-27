@@ -1,0 +1,70 @@
+<!doctype html>
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>SecAudit · {{project.name}}</title>
+<style nonce="{{g.style_nonce}}">
+@page{size:A4;margin:16mm}
+*{box-sizing:border-box}body{font:15px/1.5 system-ui,sans-serif;color:#123240;margin:32px auto;padding:0 18px;max-width:870px;overflow-wrap:anywhere}
+header{border-top:6px solid #16796c;padding:18px 0;color:#126559;letter-spacing:.08em;font-weight:bold}
+h1{font-size:2.15em;line-height:1.12;margin:12px 0}h2{font-size:1.4em;margin:1.5em 0 .4em;break-after:avoid}
+b,small{color:#116558}p{margin:.5em 0}.strip{display:flex;flex-wrap:wrap;gap:12px}
+.strip div{flex:1;min-width:75px;border-top:1px solid #94bdb9;padding-top:.5em}
+strong{display:block;font-size:1.7em}article{border-top:1px solid #bdd0d2;padding:10px 0;break-inside:avoid}
+.note{border-left:4px solid #d3872b;padding:5px 14px;margin:20px 0}button{padding:12px;background:#126559;color:white;border:none;border-radius:8px;cursor:pointer}
+table{width:100%;border-collapse:collapse;table-layout:fixed;font-size:.88em}
+th,td{padding:6px;text-align:left;vertical-align:top;border-bottom:1px solid #bdd0d2}
+th{background:#e6f3f1}th:first-child{width:22%}th:nth-child(2){width:18%}tr{break-inside:avoid}
+ol{padding-left:24px}li{margin:4px 0}.cover h2{margin:14px 0 5px}.note h2{margin-top:0}
+@media print{.cover{font-size:9pt}.cover h1{font-size:18pt}.note{margin:12px 0}body{font-size:10pt;margin:0;padding:0}button{display:none}.cover{break-after:page}.strip{flex-wrap:nowrap}.strip div{min-width:0}}
+</style>
+{% if request.args.get('format')!='html' %}<script src="/static/print.js" defer></script>{% endif %}</head>
+<body class="report">
+{% if request.args.get('format')!='html' %}<button id="print">Print / Save as PDF</button>{% endif %}
+<section class="cover">
+<header>SECAUDIT &nbsp; / &nbsp; PRIVATE REPORT &nbsp; · &nbsp; {{generated}}</header>
+<h1>{{project.name}}</h1>
+<p>Local findings · {{rows|length}} &nbsp; / &nbsp; Reappeared and need review · {{rows|selectattr('review')|list|length}}</p>
+<h2>What to do first</h2>
+{% if first %}<ol>{% for f in first %}<li><b>{{f.priority}} · {{f.name|truncate(40,true,'…',0)}}</b> · {{(f.location or "Location unavailable")|truncate(38,true,'…',0)}}<br>
+{% if f.tool=='Nmap' %}Observation only · Next step · {% endif %}{{f.fix.split()|join(' ')|truncate(81,true,'…',0)}}</li>{% endfor %}</ol>
+{% else %}<p>No open findings need action.</p>{% endif %}
+<h2>Coverage summary</h2>
+<div class="strip">{% for s in states %}<div>{{s}}<strong>{{counts[s]}}</strong></div>{% endfor %}</div>
+<p>Counts include applicable asset and tool pairs only.
+{% if not matrix.has_code %}No code or dependency report has been imported.{% endif %}
+{% if matrix.legacy %}Imports without asset evidence · {{matrix.legacy|length}}{% endif %}</p>
+<div class="note"><h2>Unresolved imports · {{pending|length}}</h2>
+{% for state in ['Pending','Unconfirmed','RetryReady'] %}{{state if state!='RetryReady' else 'Ready to retry'}} {{pending|selectattr('state','equalto',state)|list|length}} {{' · ' if not loop.last}}{% endfor %}
+<p>{% if pending|selectattr('state','equalto','Unconfirmed')|list %}Unconfirmed means SecAudit could not verify what DefectDojo received. Check History before retrying.{% elif pending %}Review outstanding records in History.{% else %}No imports are waiting for review.{% endif %}</p></div>
+<h2>Priorities across all finding statuses</h2>
+<div class="strip">{% for s in levels %}<div>{{s}}<strong>{{priorities[s]}}</strong></div>{% endfor %}</div>
+<h2>Limitations</h2>
+<p>Local snapshot only. DefectDojo may show older values. Imports with limited detail · {{limited}}. An empty result does not prove safety.</p>
+<p>Tested covers listed checks only, for 30 days from completion. Ranges and wildcards are not expanded. Historical results may be outside current scope. Owner confirmations are labelled.</p>
+<p><b>Omitted sections</b> · {{omitted|join(', ') or 'None'}}</p>
+</section>
+{% macro scope(s) %}<p><b>Allowed</b> · {{s.allow|join(', ') or 'None'}}</p><p><b>Exclusions</b> · {{s.exclude|join(', ') or 'None'}}</p>{% endmacro %}
+<h2>Current scope</h2>{{scope(policy)}}
+{% for s in earlier %}<h3>Previous scope {{loop.index}}</h3>{{scope(s)}}{% endfor %}
+<h2>Unresolved imports</h2>
+{% for r in pending %}<p>{{r.created}} UTC · {{r.tool}} · {{r.state}} · #{{r.id}}</p>{% else %}None{% endfor %}
+{% if 'findings' in selected %}<h2>Finding details</h2>
+{% for f in rows %}<article><b>{{f.priority}} priority · {{f.status}}{{' · Review required' if f.review}}</b>
+<h3>{{f.name}}</h3><p>{{f.tool}} · {{f.location or 'Location unavailable'}} · {{f.severity}} severity · {{f.at}} UTC</p>
+<p>{{f.message}}</p><p><b>{{'Next step' if f.tool=='Nmap' else 'Fix'}}</b> · {{f.fix}}</p></article>{% else %}No local findings recorded.{% endfor %}{% endif %}
+<h2>Coverage gaps and completed checks</h2>
+{% for r in matrix.legacy %}<p>Import #{{r.upload}} · {{tools[r.tool]}} · Unknown · No asset evidence recorded.</p>{% endfor %}
+<table aria-label="Coverage by asset and tool">
+<thead><tr><th>Asset / tool</th><th>Status</th><th>Scope / source</th><th>Explanation</th></tr></thead>
+<tbody>{% for r in matrix.coverage %}<tr><td>{{r.asset}}<br>{{tools[r.tool]}}</td><td><b>{{r.status}}</b></td>
+<td>{{r.scope|join(', ') or '—'}}{% if r.upload %}<br>{{'Confirmed by you' if r.source=='Owner manual confirmation' else r.source}} · {{utc(r.finished) if r.finished else 'Completion time unavailable'}}{% endif %}</td>
+<td>{{reasons.get(r.reason,r.reason) if r.reason!='No attributed evidence' else ('Older reports cannot be matched to this asset.' if r.status=='Unknown' else 'No check recorded.')}}</td></tr>
+{% else %}<tr><td colspan="4">No individual assets with recorded checks. Coverage is unknown.</td></tr>{% endfor %}</tbody></table>
+{% if 'events' in selected %}<h2>Decision history</h2>
+{% for f in rows if f.events %}<article>{{f.name}} · {{f.location}} · {{f.tool}}
+{% for e in f.events %}<p>{{e.created}} UTC · {{e.action}} · {{e.reason}} · {{e.status}} · {{e.priority or 'Default priority'}}</p>{% endfor %}</article>{% else %}No decisions recorded.{% endfor %}{% endif %}
+{% if 'changes' in selected %}<h2>Previous versions</h2>
+{% for f in rows if f.changed %}<article>{{f.tool}} · {{f.location}}
+{% for h in f.history[:-1] %}<p>{{h.at}} UTC · {{h.data.name}} · {{h.data.severity}} · {{h.data.fix}}</p>{% endfor %}</article>{% else %}No changes recorded.{% endfor %}{% endif %}
+{% if 'log' in selected %}<h2>Import log</h2>{% for r in log %}<article>#{{r.id}} · {{r.created}} UTC · {{r.tool}} · {{r.state}}{% if r.notes %} · <b>Limited detail</b>{% endif %}
+<p>{{r.accepted if r.accepted!=none else '—'}} accepted · {{r.excluded if r.excluded!=none else '—'}} excluded · {{r.rejected if r.rejected!=none else '—'}} rejected</p>{{r.notes|join(' ')}}</article>{% else %}No imports recorded.{% endfor %}{% endif %}
+</body></html>
