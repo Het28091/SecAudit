@@ -58,7 +58,7 @@ def exercise(page,password,out,db,dest):
     expect(page.locator(".coverage strong").first).to_have_css("color", "rgb(6, 58, 152)")
     assert page.evaluate("Array.from(document.querySelectorAll('*')).every(el => getComputedStyle(el).backdropFilter === 'none')")
     page.pdf(path=out/"full.pdf",prefer_css_page_size=True,print_background=True)
-    page.emulate_media(media="screen")
+    page.emulate_media(media=None)
     page.go_back()
     page.select_option('[name=project]',"2")
     page.select_option("#preset","Executive summary")
