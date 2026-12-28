@@ -125,11 +125,14 @@ def create_app(database, key, password_hash, dojo, fingerprint_key):
         response.headers.update({"Cache-Control": "no-store", "X-Content-Type-Options": "nosniff",
                                  "Content-Security-Policy": "default-src 'none'; frame-ancestors 'none'"})
         if response.mimetype == "text/html":
+            # The installed launcher rewrites Host for the preview. Use its
+            # server-side mode marker, never a client-supplied forwarding header.
+            preview_mode = app.config["SESSION_COOKIE_NAME"] == "secaudit_preview"
+            origin = "http://127.0.0.2:8091" if preview_mode else "http://127.0.0.1:8090"
             response.headers["Content-Security-Policy"] = (
                 "default-src 'none'; frame-ancestors 'none'; base-uri 'none'; form-action 'none'; "
                 "script-src 'self'; style-src 'self'; connect-src 'self'; "
-                "img-src http://127.0.0.1:8090/static/favicon.ico "
-                "http://127.0.0.1:8090/static/favicon.svg")
+                f"img-src {origin}/static/favicon.ico {origin}/static/favicon.svg")
             if request.endpoint == "export" and "style_nonce" in g:
                 response.headers["Content-Security-Policy"] = response.headers["Content-Security-Policy"].replace(
                     "style-src 'self'", "style-src 'self' 'nonce-" + g.style_nonce + "'")

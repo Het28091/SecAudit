@@ -22,6 +22,13 @@ def preview():
         raise SystemExit(2)
     app = create_app(Path("/data/settings.db"), secrets.token_bytes(32),
                      generate_password_hash(password), Disconnected(), secrets.token_bytes(32))
+    server = create_server(preview_handler(app), host="0.0.0.0", port=8090, max_request_body_size=2000001,
+          inbuf_overflow=2100000, outbuf_high_watermark=524288, outbuf_overflow=1048576)
+    sys.addaudithook(outbound_policy(frozenset()))
+    server.run()
+
+
+def preview_handler(app):
     app.config["SESSION_COOKIE_NAME"] = "secaudit_preview"
     expected = "127.0.0.2:8091"
 
@@ -42,10 +49,7 @@ def preview():
                 b"BRANCH PREVIEW / Separate workspace / DefectDojo disconnected / Use synthetic data only</p>", 1))
         return response
 
-    server = create_server(guarded, host="0.0.0.0", port=8090, max_request_body_size=2000001,
-          inbuf_overflow=2100000, outbuf_high_watermark=524288, outbuf_overflow=1048576)
-    sys.addaudithook(outbound_policy(frozenset()))
-    server.run()
+    return guarded
 
 
 if __name__ == "__main__":

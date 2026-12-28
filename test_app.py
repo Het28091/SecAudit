@@ -131,6 +131,16 @@ class ApiTests(unittest.TestCase):
     def get(self, path):
         return self.client.get(path, base_url=BASE)
 
+    def test_preview_icon_policy(self):
+        app = self.client.application
+        app.config["SESSION_COOKIE_NAME"] = "secaudit_preview"
+        # launcher_preview.guarded maps the preview host to BASE internally.
+        page = self.client.get("/", base_url=BASE, headers={"X-Forwarded-Host": "invalid.test"})
+        policy = page.headers["Content-Security-Policy"].split("; ")
+        self.assertIn("img-src http://127.0.0.2:8091/static/favicon.ico "
+                      "http://127.0.0.2:8091/static/favicon.svg", policy)
+        self.assertNotIn(BASE, page.headers["Content-Security-Policy"])
+
     def test_workspace_icons(self):
         import struct
         page = self.get("/")

@@ -70,6 +70,31 @@ def contrast(page, name, picker=False):
     }""", [base64.b64encode(pixels).decode(), boxes])
 
 
+def preview_icons(browser, app, out):
+    """Exercise the actual launcher wrapper on a second loopback address."""
+    import launcher_preview
+    preview = make_server("127.0.0.2", 8091, launcher_preview.preview_handler(app))
+    thread = threading.Thread(target=preview.serve_forever, daemon=True)
+    thread.start()
+    try:
+        page = browser.new_page()
+        errors = []
+        page.on("console", lambda msg: errors.append(msg.text) if msg.type == "error" else None)
+        page.goto("http://127.0.0.2:8091/")
+        expect(page.get_by_role("status")).to_contain_text("BRANCH PREVIEW")
+        expect(page.locator(".brand")).to_contain_text("SecAudit")
+        for theme in ("Light", "Dark"):
+            page.select_option("#theme", theme)
+            assert not contrast(page, theme)[1]
+            page.screenshot(path=out / ("Preview-" + theme + ".png"))
+        assert not errors, errors
+        page.close()
+    finally:
+        preview.shutdown()
+        thread.join()
+        preview.server_close()
+
+
 def check(page, out, axe=None):
     errors = []
 
@@ -186,6 +211,9 @@ if __name__ == "__main__":
             page.set_default_timeout(6000)
             exercise(page, password, out, dest)
             check(page, out, axe)
+            preview_app = create_app(Path(tmp) / "preview.db", secrets.token_bytes(32),
+                                     generate_password_hash(password), dest, secrets.token_bytes(32))
+            preview_icons(browser, preview_app, out)
             print(browser.version, "PASS Glass, accessible controls, favicon, motion, focus, mobile and report")
             browser.close()
         finally:

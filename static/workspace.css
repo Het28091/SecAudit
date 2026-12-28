@@ -179,6 +179,12 @@ nav a { border-radius: 12px; box-shadow: none }
 nav a[aria-current], nav a:hover, nav a:not([aria-current]):hover {
   background: var(--tint); color: var(--green)
 }
+.brand {
+  color: #071329;
+  color: light-dark(#071329, #fff);
+  font-weight: 800;
+  letter-spacing: -.035em;
+}
 .brand b, .stamp {
   background: url("/static/favicon.svg") center / contain no-repeat;
   color: transparent;
