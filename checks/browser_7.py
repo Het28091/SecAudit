@@ -206,7 +206,7 @@ if __name__ == "__main__":
         thread = threading.Thread(target=server.serve_forever, daemon=True)
         thread.start()
         try:
-            browser = pw.chromium.launch()
+            browser = pw.chromium.launch(executable_path=sys.argv[3] if len(sys.argv) > 3 else None)
             page = browser.new_page(viewport={"width": 1360, "height": 900})
             page.set_default_timeout(6000)
             exercise(page, password, out, dest)

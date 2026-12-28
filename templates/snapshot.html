@@ -2,22 +2,72 @@
 <html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
 <title>SecAudit · {{project.name}}</title>
 <style nonce="{{g.style_nonce}}">
-@page{size:A4;margin:16mm}
-*{box-sizing:border-box}body{font:15px/1.5 system-ui,sans-serif;color:#123240;margin:32px auto;padding:0 18px;max-width:870px;overflow-wrap:anywhere}
-header{border-top:6px solid #16796c;padding:18px 0;color:#126559;letter-spacing:.08em;font-weight:bold}
-h1{font-size:2.15em;line-height:1.12;margin:12px 0}h2{font-size:1.4em;margin:1.5em 0 .4em;break-after:avoid}
-b,small{color:#116558}p{margin:.5em 0}.strip{display:flex;flex-wrap:wrap;gap:12px}
-.strip div{flex:1;min-width:75px;border-top:1px solid #94bdb9;padding-top:.5em}
-strong{display:block;font-size:1.7em}article{border-top:1px solid #bdd0d2;padding:10px 0;break-inside:avoid}
-.note{border-left:4px solid #d3872b;padding:5px 14px;margin:20px 0}button{padding:12px;background:#126559;color:white;border:none;border-radius:8px;cursor:pointer}
-table{width:100%;border-collapse:collapse;table-layout:fixed;font-size:.88em}
-th,td{padding:6px;text-align:left;vertical-align:top;border-bottom:1px solid #bdd0d2}
-th{background:#e6f3f1}th:first-child{width:22%}th:nth-child(2){width:18%}tr{break-inside:avoid}
-.occurrences th:first-child{width:37%}.occurrences th:nth-child(2){width:14%}
-.review{display:block;color:#116558}h3{break-after:avoid}
-@media print{.review{display:none}.occurrences{font-size:8.5pt}.occurrences td{padding:3px 5px}}
-ol{padding-left:24px}li{margin:4px 0}.cover h2{margin:14px 0 5px}.note h2{margin-top:0}
-@media print{.cover{font-size:9pt}.cover h1{font-size:18pt}.note{margin:12px 0}body{font-size:10pt;margin:0;padding:0}button{display:none}.cover{break-after:page}.strip{flex-wrap:nowrap}.strip div{min-width:0}}
+@page { size:A4; margin:16mm }
+:root {
+  color-scheme:light;
+  --ink:#101b38; --muted:#2e405e; --accent:#063a98; --blue:#074ecb;
+  --edge:#c9d6ed; --surface:#f2f6ff;
+}
+* { box-sizing:border-box }
+body {
+  font:15px/1.5 -apple-system,BlinkMacSystemFont,"Segoe UI","Liberation Sans",system-ui,sans-serif;
+  background:white; color:var(--ink); margin:32px auto; padding:0 18px;
+  max-width:870px; overflow-wrap:anywhere;
+}
+header {
+  border-top:5px solid var(--blue); padding:15px 0 8px; color:var(--accent);
+  font-size:.88em; font-weight:750; letter-spacing:.075em;
+}
+h1 { font-size:2.15em; letter-spacing:-.035em; line-height:1.18; margin:10px 0 }
+h2,h3 { break-after:avoid; letter-spacing:-.02em; line-height:1.28 }
+h2 { font-size:1.32em; margin:1.45em 0 .5em }
+h3 { margin:.65em 0 .35em }
+p { margin:.5em 0; color:var(--muted) }
+b,small,li::marker,.review { color:var(--accent) }
+ol { padding-left:24px }
+li { margin:6px 0 }
+.cover h2 { margin:16px 0 6px }
+.strip { display:flex; flex-wrap:wrap; gap:8px }
+.strip div {
+  flex:1; min-width:75px; background:var(--surface); border:1px solid var(--edge);
+  border-top:3px solid #8798b7; border-radius:12px; padding:7px 10px; font-weight:600;
+}
+.strip [data-level="Tested"],.strip [data-level="Low"] { border-top-color:#41ad99 }
+.strip [data-level="Failed"],.strip [data-level="Critical"] { border-top-color:#cc484e }
+.strip [data-level="Partial"],.strip [data-level="High"] { border-top-color:#e48448 }
+.strip [data-level="Medium"],.coverage [data-level="Unknown"] { border-top-color:#e5b44f }
+.strip [data-level="Info"] { border-top-color:#769ad5 }
+strong { display:block; font-size:1.7em; color:var(--accent); font-variant-numeric:tabular-nums }
+article { border-top:1px solid var(--edge); padding:10px 0; break-inside:avoid }
+.note { border-left:4px solid var(--blue); background:var(--surface); border-radius:0 12px 12px 0; padding:8px 14px; margin:18px 0 }
+.pending { border-color:#b8670e; background:#ffedcd; color:#713702 }
+.pending p { color:inherit }
+.note h2 { margin-top:0 }
+button { padding:11px 18px; font:inherit; font-weight:650; background:var(--blue); color:white; border:none; border-radius:12px; cursor:pointer }
+.review { display:block; margin:.4em 0 }
+table { width:100%; border-collapse:collapse; table-layout:fixed; font-size:.88em }
+th,td { padding:6px; text-align:left; vertical-align:top; border-bottom:1px solid var(--edge) }
+th { background:#e2edff; color:var(--accent) }
+th:first-child { width:22% }
+th:nth-child(2) { width:18% }
+tr { break-inside:avoid }
+tbody tr:nth-child(even) { background:#f7f9fe }
+.occurrences th:first-child { width:37% }
+.occurrences th:nth-child(2) { width:14% }
+@media print {
+  body { font-size:10pt; margin:0; padding:0 }
+  button,.review { display:none }
+  .cover { font-size:9pt; line-height:1.38; break-after:page }
+  .cover h1 { font-size:18pt }
+  .cover h2 { margin:10px 0 4px }
+  header { padding:9px 0 4px }
+  .note { margin:10px 0; padding:6px 10px }
+  .note h2 { margin-top:0 }
+  .strip { flex-wrap:nowrap; gap:6px }
+  .strip div { min-width:0; padding:4px 7px; border-radius:8px }
+  .occurrences { font-size:8.5pt }
+  .occurrences td { padding:3px 5px }
+}
 </style>
 {% if request.args.get('format')!='html' %}<script src="/static/print.js" defer></script>{% endif %}</head>
 <body class="report">
@@ -32,15 +82,15 @@ ol{padding-left:24px}li{margin:4px 0}.cover h2{margin:14px 0 5px}.note h2{margin
 {% if f.tool=='Nmap' %}Observation only · Next step · {% endif %}{{f.fix.split()|join(' ')|truncate(81,true,'…',0)}}</li>{% endfor %}</ol>
 {% else %}<p>No open findings need action.</p>{% endif %}
 <h2>Coverage summary</h2>
-<div class="strip">{% for s in states %}<div>{{s}}<strong>{{counts[s]}}</strong></div>{% endfor %}</div>
+<div class="strip coverage">{% for s in states %}<div data-level="{{s}}">{{s}}<strong>{{counts[s]}}</strong></div>{% endfor %}</div>
 <p>Counts include applicable asset and tool pairs only.
 {% if not matrix.has_code %}No code or dependency report has been imported.{% endif %}
 {% if matrix.legacy %}Imports without asset evidence · {{matrix.legacy|length}}{% endif %}</p>
-<div class="note"><h2>Unresolved imports · {{pending|length}}</h2>
+<div class="note{{' pending' if pending}}"><h2>Unresolved imports · {{pending|length}}</h2>
 {% for state in ['Pending','Unconfirmed','RetryReady'] %}{{state if state!='RetryReady' else 'Ready to retry'}} {{pending|selectattr('state','equalto',state)|list|length}} {{' · ' if not loop.last}}{% endfor %}
 <p>{% if pending|selectattr('state','equalto','Unconfirmed')|list %}Unconfirmed means SecAudit could not verify what DefectDojo received. Check History before retrying.{% elif pending %}Review outstanding records in History.{% else %}No imports are waiting for review.{% endif %}</p></div>
 <h2>Priorities across all finding statuses</h2>
-<div class="strip">{% for s in levels %}<div>{{s}}<strong>{{priorities[s]}}</strong></div>{% endfor %}</div>
+<div class="strip">{% for s in levels %}<div data-level="{{s}}">{{s}}<strong>{{priorities[s]}}</strong></div>{% endfor %}</div>
 <h2>Limitations</h2>
 <p>Local snapshot only. DefectDojo may show older values. Imports with limited detail · {{limited}}. An empty result does not prove safety.</p>
 <p>Tested covers listed checks only, for 30 days from completion. Ranges and wildcards are not expanded. Historical results may be outside current scope. Owner confirmations are labelled.</p>
