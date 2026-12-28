@@ -131,6 +131,26 @@ class ApiTests(unittest.TestCase):
     def get(self, path):
         return self.client.get(path, base_url=BASE)
 
+    def test_workspace_icons(self):
+        import struct
+        page = self.get("/")
+        policy = page.headers["Content-Security-Policy"].split("; ")
+        paths = ["/static/favicon.ico", "/static/favicon.svg"]
+        self.assertIn("img-src " + " ".join(BASE + path for path in paths), policy)
+        for path in paths:
+            self.assertIn(path.encode(), page.data)
+        with self.get(paths[0]) as icon:
+            data = icon.data
+            self.assertEqual(struct.unpack_from("<HHH", data), (0, 1, 4))
+            for index, size in enumerate((16, 32, 48, 64)):
+                w, h, length, offset = struct.unpack_from("<BB6xII", data, 6 + index * 16)
+                self.assertEqual((w, h), (size, size))
+                self.assertLessEqual(offset + length, len(data))
+                self.assertEqual(struct.unpack_from(">II", data, offset + 16), (size, size))
+        with self.get(paths[1]) as icon:
+            self.assertEqual(icon.mimetype, "image/svg+xml")
+            self.assertIn(b"<svg", icon.data)
+
     def setup_project(self):
         self.assertEqual(self.post("/login", json={"password": "test-only"}).status_code, 200)
         self.assertEqual(self.post("/projects", json=PROJECT).status_code, 201)

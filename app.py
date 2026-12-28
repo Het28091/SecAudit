@@ -127,7 +127,9 @@ def create_app(database, key, password_hash, dojo, fingerprint_key):
         if response.mimetype == "text/html":
             response.headers["Content-Security-Policy"] = (
                 "default-src 'none'; frame-ancestors 'none'; base-uri 'none'; form-action 'none'; "
-                "script-src 'self'; style-src 'self'; connect-src 'self'")
+                "script-src 'self'; style-src 'self'; connect-src 'self'; "
+                "img-src http://127.0.0.1:8090/static/favicon.ico "
+                "http://127.0.0.1:8090/static/favicon.svg")
             if request.endpoint == "export" and "style_nonce" in g:
                 response.headers["Content-Security-Policy"] = response.headers["Content-Security-Policy"].replace(
                     "style-src 'self'", "style-src 'self' 'nonce-" + g.style_nonce + "'")

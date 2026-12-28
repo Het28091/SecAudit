@@ -44,7 +44,10 @@ def exercise(page, output, password, db):
         page.get_by_role("button", name=name, exact=True).click()
 
     def theme(name):
+        # The scope save reloads the page. Wait for the deferred theme script.
+        page.wait_for_selector("html[data-theme]", state="attached")
         page.locator("#theme").select_option(name)
+        expect(page.locator("html")).to_have_attribute("data-theme", name)
         return page.locator("body").evaluate("e => getComputedStyle(e).backgroundColor")
 
     page.goto("http://127.0.0.1:8090/")
