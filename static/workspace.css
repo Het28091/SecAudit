@@ -15,10 +15,10 @@
   --focus: #003fba;
   --rim: #ffffffb0;
   --control: #52658a;
-  --surface: rgb(255 255 255 / .62);
-  --dense: rgb(255 255 255 / .82);
+  --surface: rgb(255 255 255 / .44);
+  --dense: rgb(255 255 255 / .72);
   --highlight: #ffffffbf;
-  --depth: 0 10px 30px #21387712, inset 0 1px var(--highlight);
+  --depth: 0 12px 32px #1426591c, inset 0 1px 2px var(--highlight);
   --sky: radial-gradient(ellipse at 8% 45%, #c0dafe, transparent 57%),
          radial-gradient(ellipse at 91% 32%, #ffe2df, transparent 47%),
          radial-gradient(ellipse at 40% 95%, #d7cffc, transparent 52%),
@@ -42,11 +42,11 @@
     --error: light-dark(#901c32,#ffc4d3);
     --pink: light-dark(#ffe7ed,#532034);
     --focus: light-dark(#003fba,#90d6ff);
-    --rim: light-dark(#ffffffb0,#ffffff2b);
+    --rim: light-dark(#ffffffce,#ffffff42);
     --control: light-dark(#52658a,#99afd3);
-    --surface: light-dark(#ffffff9e,#202b48a8);
-    --dense: light-dark(#ffffffd1,#212942e8);
-    --highlight: light-dark(#ffffffbf,#ffffff1f);
+    --surface: light-dark(#ffffff70,#202b4870);
+    --dense: light-dark(#ffffffb8,#212942bd);
+    --highlight: light-dark(#ffffffdb,#ffffff33);
     --sky: radial-gradient(ellipse at 8% 45%, light-dark(#c0dafe,#20375e), transparent 57%),
            radial-gradient(ellipse at 91% 32%, light-dark(#ffe2df,#49355e), transparent 47%),
            radial-gradient(ellipse at 40% 95%, light-dark(#d7cffc,#382e59), transparent 52%),
@@ -161,7 +161,7 @@ aside, header, .panel, dialog {
   backdrop-filter: var(--frost,none);
 }
 @supports ((backdrop-filter: blur(1px)) or (-webkit-backdrop-filter: blur(1px))) {
-  :root { --glass: var(--surface); --solid-glass: var(--dense); --frost: blur(18px) }
+  :root { --glass: var(--surface); --solid-glass: var(--dense); --frost: blur(26px) saturate(145%) }
 }
 @media (prefers-reduced-transparency: reduce), (update: slow), (forced-colors: active) {
   :root { --glass: var(--panel); --solid-glass: var(--panel); --frost: none; --highlight: transparent }
