@@ -131,6 +131,36 @@ class ApiTests(unittest.TestCase):
     def get(self, path):
         return self.client.get(path, base_url=BASE)
 
+    def test_preview_icon_policy(self):
+        app = self.client.application
+        app.config["SESSION_COOKIE_NAME"] = "secaudit_preview"
+        # launcher_preview.guarded maps the preview host to BASE internally.
+        page = self.client.get("/", base_url=BASE, headers={"X-Forwarded-Host": "invalid.test"})
+        policy = page.headers["Content-Security-Policy"].split("; ")
+        self.assertIn("img-src http://127.0.0.2:8091/static/favicon.ico "
+                      "http://127.0.0.2:8091/static/favicon.svg", policy)
+        self.assertNotIn(BASE, page.headers["Content-Security-Policy"])
+
+    def test_workspace_icons(self):
+        import struct
+        page = self.get("/")
+        policy = page.headers["Content-Security-Policy"].split("; ")
+        paths = ["/static/favicon.ico", "/static/favicon.svg"]
+        self.assertIn("img-src " + " ".join(BASE + path for path in paths), policy)
+        for path in paths:
+            self.assertIn(path.encode(), page.data)
+        with self.get(paths[0]) as icon:
+            data = icon.data
+            self.assertEqual(struct.unpack_from("<HHH", data), (0, 1, 4))
+            for index, size in enumerate((16, 32, 48, 64)):
+                w, h, length, offset = struct.unpack_from("<BB6xII", data, 6 + index * 16)
+                self.assertEqual((w, h), (size, size))
+                self.assertLessEqual(offset + length, len(data))
+                self.assertEqual(struct.unpack_from(">II", data, offset + 16), (size, size))
+        with self.get(paths[1]) as icon:
+            self.assertEqual(icon.mimetype, "image/svg+xml")
+            self.assertIn(b"<svg", icon.data)
+
     def setup_project(self):
         self.assertEqual(self.post("/login", json={"password": "test-only"}).status_code, 200)
         self.assertEqual(self.post("/projects", json=PROJECT).status_code, 201)
