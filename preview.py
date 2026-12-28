@@ -7,7 +7,7 @@ from xml.etree import ElementTree as ET
 from defusedxml.ElementTree import fromstring
 from defusedxml.common import DefusedXmlException
 
-from reports import Excluded, fingerprint, prepare, snapshot, unique
+from reports import Excluded, RecordError, fingerprint, prepare, snapshot, unique
 from evidence import observations
 from policy import report_xml
 
@@ -239,8 +239,18 @@ def review(kind, raw, scope, key, root=None, known=(), latest=None):
                     rows.extend(meta["hosts"] if data is None else split_clean(kind, data))
                 except Excluded as exc:
                     excluded.append({"record": index, "reason": str(exc)})
+                except RecordError as exc:
+                    rejected.append({"record": index, "reason": str(exc)})
                 except ValueError:
-                    rejected.append({"record": index, "reason": "Malformed or unsupported " + kind + " record"})
+                    reason = "Malformed or unsupported " + kind + " record"
+                    if kind.startswith("nuclei-"):
+                        try:
+                            parse_json(unit)
+                        except (ValueError, UnicodeError):
+                            reason = "Invalid JSON or duplicate field names."
+                        else:
+                            reason = "Cannot safely retain this path or report text."
+                    rejected.append({"record": index, "reason": reason})
         except (AttributeError, KeyError, TypeError, RecursionError, DefusedXmlException,
                 ET.ParseError, LookupError) as exc:
             raise ValueError from exc

@@ -1,0 +1,6 @@
+<OWASPZAPReport><site name="https://a.example.test"><alerts>
+    <alertitem><pluginid>123</pluginid><alert>Cache policy</alert><riskcode>1</riskcode>
+    <solution>&lt;p&gt;Use a private cache policy.&lt;/p&gt;</solution>
+    <instances><instance><uri>https://a.example.test/account/token/opaquePrivate/profile?x=PRIVATE_QUERY#PRIVATE_FRAGMENT</uri><requestheader>PRIVATE_COOKIE</requestheader>
+    <responsebody>PRIVATE_BODY</responsebody></instance></instances></alertitem>
+    </alerts></site></OWASPZAPReport>

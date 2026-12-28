@@ -1,4 +1,6 @@
-# SecAudit · Stage 1 foundation
+# SecAudit · local report workspace
+
+**New here?** Start with [installation](guide/INSTALL.md), then [a practice project](guide/FIRST_RUN.md). See [disaster recovery](guide/RESTORE.md) before upgrading. The dated trial notes below describe earlier stages. This branch is undergoing release checks.
 
 Single-owner, local management of existing reports. Local owner workspace with no target traffic, DNS lookups or AI. See Phase D for evidence-based coverage. An empty result proves nothing about safety.
 

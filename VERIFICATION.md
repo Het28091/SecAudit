@@ -287,3 +287,25 @@ Follow-up limitations include obtaining supported report files without specialis
 The PDF walkthrough showed one open item outside the three recommendations. The two large PDFs each showed 3,001 open items outside the list, retained all 3,000 numbered detail rows once, and kept the required page-one headings. The 24-item preview test checks 23 unlisted items when grouped and 21 when individual or executive. Tests also cover zero open items.
 
 Fresh local import of an owner-supplied Nmap XML file passed automatic detection, preview, confirmation, local Results and both report layouts with a simulated destination. No original file or identifying values are included here. Synthetic tests cover MSRPC on TCP 135, low-confidence and table guesses, and a repeated label losing confidence. Only a supported service explicitly reported as probed with confidence 10 receives a named title. Legacy imports that did not retain the service cannot reconstruct it from a port number.
+
+## Nuclei compatibility replay after Stage 3F
+
+Baseline 98895aa and candidate processed the same 43 historical records in memory. No reported hosts contacted, no live imports. The scope included reported valid hosts and literal addresses including canonical forms of the two dotted IPv4 values on both runs. Counts are record previews, not unique findings or accuracy. Fixtures from DefectDojo/django-DefectDojo a1d2157e100a88719f1f7f29319449094a9b4928 under unittests/scans/nuclei and complete HTTP JSON records from ProjectDiscovery/nuclei issue bodies. No raw upstream reports in Git.
+
+| Input | Accepted before | Rejected before | Accepted after | Rejected after |
+| --- | ---: | ---: | ---: | ---: |
+| issue_14071 | 0 | 27 | 0 | 27 |
+| issue_9201 | 0 | 1 | 0 | 1 |
+| many_findings_new | 1 | 1 | 1 | 1 |
+| many_findings_third | 1 | 1 | 2 | 0 |
+| multiple_matches | 2 | 0 | 2 | 0 |
+| multiple_v3 | 0 | 6 | 0 | 6 |
+| Issue 1915 | 2 | 0 | 2 | 0 |
+| Issue 3524 | 0 | 1 | 0 | 1 |
+| Total | 6 | 37 | 7 | 36 |
+
+Zero excluded both times. One additional HTTP record passes after strict IPv4 validation strips one terminal dot and checks the normalized address against scope. The other dotted address also has invalid URL path UTF-8. Remaining rejects are 25 unsupported hostnames (24 single labels containing underscores and one other single label), 10 unsupported types (4 SSL, 3 DNS, 2 JavaScript, 1 network), and that one invalid encoding. Preserve the restrictions. Synthetic equivalents in test_compatibility.py cover both JSON encodings, excluded and malformed IPs, and marker removal. Chromium checks/browser_3b.py verifies the owner sees distinct rejection reasons.
+
+## Stage 5 rehearsal
+
+See the [clean container, restore, guide and background-service record](guide/REHEARSAL.md). The independent participant and native OS checks were replaced by container testing and self-review at owner request. Release approval is outstanding.

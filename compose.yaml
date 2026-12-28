@@ -1,6 +1,6 @@
 name: secaudit
 x-dojo: &dojo
-  image: defectdojo/defectdojo-django:3.6.200@sha256:1bc43c5dde4f12cce684d727803ac454acf4e51e018d80777cf2715cd820dd89
+  build: {context: ./images, target: dojo}
   networks: [storage]
   volumes: [media:/app/media]
   environment: &settings
@@ -16,7 +16,7 @@ x-dojo: &dojo
 
 services:
   postgres:
-    image: postgres:18.6-alpine@sha256:9ba53c7d41ea093baf5c1ba635ba5434c4f979880527d49bb7d9237d3193085b
+    build: {context: ./images, target: database}
     networks: [storage]
     environment:
       POSTGRES_DB: defectdojo
@@ -25,7 +25,7 @@ services:
       PGDATA: /var/lib/postgresql/data
     volumes: [db:/var/lib/postgresql/data]
   valkey:
-    image: valkey/valkey:9.1.2-alpine@sha256:48332870af354a799964c0012ae1194a0bf2bf894eb508f945810596dc2d8d11
+    build: {context: ./images, target: broker}
     networks: [storage]
     volumes: [cache:/data]
   initializer:
@@ -70,7 +70,7 @@ services:
       core: 0
     entrypoint: [/entrypoint-celery-beat.sh]
   nginx:
-    image: defectdojo/defectdojo-nginx:3.6.200@sha256:9d86cda445362e82030e24e89cac3c78f15c334d06eac7331fbd72b086676bbe
+    build: {context: ./images, target: web}
     networks: [frontend, storage]
     depends_on: [uwsgi]
     environment: {DD_UWSGI_HOST: uwsgi, DD_UWSGI_PORT: "3031"}
