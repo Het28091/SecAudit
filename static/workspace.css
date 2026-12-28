@@ -187,6 +187,7 @@ nav a[aria-current], nav a:hover, nav a:not([aria-current]):hover {
   .brand b, .stamp { background: none; color: CanvasText }
 }
 .metrics strong, .bands strong { font-variant-numeric: tabular-nums; color: var(--green) }
+.issue .badge { flex-shrink: 0 }
 .badge.neutral { background: var(--panel); color: var(--ink); border: 1px solid var(--control) }
 .notice, .panel.notice { background: var(--cream); color: var(--warn); border-color: currentColor }
 button, .primary, input, select, textarea {

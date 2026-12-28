@@ -75,6 +75,8 @@ def check(page, out, axe=None):
 
     def snapshot(name):
         assert page.evaluate("document.documentElement.scrollWidth <= innerWidth"), name
+        assert page.locator(".issue .badge").evaluate_all("""badges => badges.every(
+          b => b.clientHeight <= parseFloat(getComputedStyle(b).lineHeight) + 8)"""), name
         unnamed = page.locator("button,a[href]").evaluate_all("""els => els.filter(el =>
           el.offsetWidth && !/[a-z0-9]/i.test(el.textContent) && !el.ariaLabel).length""")
         assert not unnamed, name
