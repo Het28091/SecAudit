@@ -1,6 +1,7 @@
 <!doctype html>
 <html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
 <title>SecAudit · {{project.name}}</title>
+{% if request.args.get('format')!='html' %}<link rel="icon" type="image/svg+xml" href="/static/favicon.svg">{% endif %}
 <style nonce="{{g.style_nonce}}">
 @page{size:A4;margin:16mm}
 *{box-sizing:border-box}body{font:15px/1.5 system-ui,sans-serif;color:#123240;margin:32px auto;padding:0 18px;max-width:870px;overflow-wrap:anywhere}
@@ -18,6 +19,36 @@ th{background:#e6f3f1}th:first-child{width:22%}th:nth-child(2){width:18%}tr{brea
 @media print{.review{display:none}.occurrences{font-size:8.5pt}.occurrences td{padding:3px 5px}}
 ol{padding-left:24px}li{margin:4px 0}.cover h2{margin:14px 0 5px}.note h2{margin-top:0}
 @media print{.cover{font-size:9pt}.cover h1{font-size:18pt}.note{margin:12px 0}body{font-size:10pt;margin:0;padding:0}button{display:none}.cover{break-after:page}.strip{flex-wrap:nowrap}.strip div{min-width:0}}
+/* Paper remains light and legible without background graphics. */
+body{color:#0a1b30;background:white}
+header{color:#004e64;border-top:2px solid #007789;font-family:ui-monospace,Consolas,monospace}
+header::before{content:"S";display:inline-block;padding:0 .4em;border:2px solid currentColor;border-radius:4px;margin-right:.7em}
+h2{letter-spacing:-.015em}
+b,small,.review{color:#00586b}
+.cover li b,.note h2{color:#0a1b30}
+.strip{gap:0}
+.strip div{border:1px solid #126375;text-align:center;font-weight:600;padding:.25em}
+.strip strong{color:#063b53;font:700 1.55em/1.3 ui-monospace,Consolas,monospace}
+.note{background:#e0f7ff;border:1px solid #126375;border-left-width:4px}
+th{background:#e0f7ff}
+td,th,article{border-color:#7fabb5}
+button{background:#00ffff;color:#0a0f1c;border:1px solid #00586b;border-radius:4px;font-weight:700}
+:focus-visible{outline:3px solid #006080;outline-offset:4px}
+@media screen{
+  html{background:#0a0f1c}
+  body{padding-block:18px;border:1px solid #00ffff}
+  header{margin-top:12px}
+  .cover h2:not(.note h2){border-top:1px solid #258199;padding-top:.35em}
+  .cover h2:not(.note h2)::before{content:"";display:inline-block;width:20px;height:7px;margin-right:9px;
+    background:repeating-linear-gradient(125deg,#0080ff 0 3px,transparent 3px 6px)}
+  .cover li{padding:.3em 0;border-bottom:1px solid #7fabb5}
+  .review:hover{color:#003345}
+}
+@media print{
+  .strip div{padding:.12em}
+  .strip strong{font-size:1.35em}
+  header{padding:10px 0}
+}
 </style>
 {% if request.args.get('format')!='html' %}<script src="/static/print.js" defer></script>{% endif %}</head>
 <body class="report">
@@ -29,7 +60,7 @@ ol{padding-left:24px}li{margin:4px 0}.cover h2{margin:14px 0 5px}.note h2{margin
 <h2>What to do first</h2>
 <p>{{unlisted}} open {{'item' if unlisted == 1 else 'items'}} not shown here.{% if grouped and groups|length < rows|length %} One example per group, up to three groups.{% endif %}</p>
 {% if first %}<ol>{% for f in first %}<li><b>{{f.priority}} · {{f.name|truncate(40,true,'…',0)}}</b> · {{(f.location or "Location unavailable")|truncate(38,true,'…',0)}}<br>
-{% if f.tool=='Nmap' %}Observation only · Next step · {% endif %}{{f.fix.split()|join(' ')|truncate(81,true,'…',0)}}</li>{% endfor %}</ol>
+{% if f.tool=='Nmap' %}<b>Observation only · Next step · </b>{% endif %}{{f.fix.split()|join(' ')|truncate(81,true,'…',0)}}</li>{% endfor %}</ol>
 {% else %}<p>No open findings need action.</p>{% endif %}
 <h2>Coverage summary</h2>
 <div class="strip">{% for s in states %}<div>{{s}}<strong>{{counts[s]}}</strong></div>{% endfor %}</div>

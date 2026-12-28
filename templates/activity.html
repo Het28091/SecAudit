@@ -49,7 +49,7 @@
 <span><small>Findings</small>{{r.returned if r.returned!=none else '—'}}</span>
 {% endif %}
 <span><b class="badge {{'high' if state in ['Failed','Unconfirmed'] else 'medium' if state in ['Partial','Unknown','RetryReady'] else 'neutral' if state=='Not tested'}}">{{state}}</b>
-{% if not coverage and r.notes %}<small>Limited detail</small>{% endif %}</span><b class="expand">+</b></summary>
+{% if not coverage and r.notes %}<small>Limited detail</small>{% endif %}</span><b class="expand" aria-hidden="true">+</b></summary>
 <div class="extra">
 {% if coverage %}
 <h2>{{r.explanation}}</h2>

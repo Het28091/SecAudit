@@ -63,7 +63,7 @@
 <small>{{r.fix|truncate(100)}}</small></span>
 <span><small>Severity</small><b class="badge {{r.severity|lower}}">{{r.severity}}</b></span>
 <span><small>Priority</small>{{r.priority}}{{' *' if r.override}}</span>
-<span><small>Status</small>{{r.status}}{% if r.review %}<strong>Review needed</strong>{% endif %}</span><b>›</b></a>
+<span><small>Status</small>{{r.status}}{% if r.review %}<strong>Review needed</strong>{% endif %}</span><b aria-hidden="true">›</b></a>
 {% else %}<p class="empty">No matching local findings. This does not establish that a project is secure.</p>{% endfor %}
 <div class="row"><small>* Owner priority override</small>
 {% if page>1 %}<a class="backlink" href="{{link(page=page-1)}}">← Previous</a>{% endif %}

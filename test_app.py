@@ -131,6 +131,16 @@ class ApiTests(unittest.TestCase):
     def get(self, path):
         return self.client.get(path, base_url=BASE)
 
+    def test_workspace_icon(self):
+        page = self.get('/')
+        self.assertIn(b'/static/favicon.svg', page.data)
+        self.assertIn('img-src ' + BASE + '/static/favicon.svg',
+                      page.headers['Content-Security-Policy'].split('; '))
+        with self.get('/static/favicon.svg') as icon:
+            self.assertEqual(icon.status_code, 200)
+            self.assertEqual(icon.mimetype, 'image/svg+xml')
+            self.assertIn(b'<svg', icon.data)
+
     def setup_project(self):
         self.assertEqual(self.post("/login", json={"password": "test-only"}).status_code, 200)
         self.assertEqual(self.post("/projects", json=PROJECT).status_code, 201)
