@@ -12,5 +12,7 @@
 !workspace.py
 !results.py
 !activity.py
+!report_setup.py
+!launcher_backup.py
 !static/
 !templates/

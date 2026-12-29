@@ -20,8 +20,11 @@ jobs:
           python -m pip install --no-deps -r requirements.txt
           python -m pip check
           python -m unittest -v
-      - run: docker compose config --quiet
+      - run: |
+          docker compose config --quiet
+          docker compose -f compose.yaml -f compose.reports.yaml config --quiet
         env:
+          SECAUDIT_REPORT_DIR: /tmp/example-reports
           PRIVATE_DIR: /tmp/example
           ADMIN_PASSWORD: placeholder
           DB_PASSWORD: placeholder

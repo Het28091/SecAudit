@@ -2,6 +2,7 @@
 from datetime import datetime, timezone
 from pathlib import Path
 import http.client
+import importlib.util
 import json
 import os
 import re
@@ -234,19 +235,73 @@ def installed():
     return state
 
 
-def start_main(sha, image, state, log):
+def checked_folder(raw):
+    """Check the host path before Docker sees it, including mapped drives and junctions."""
+    import stat
+    spec = importlib.util.spec_from_file_location("folder_rules", ROOT / "launcher_backup.py")
+    rules = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(rules)
+    value = rules.report_path(raw)
+    path = Path(value)
+    if os.name != "nt" or not path.drive:
+        raise ValueError
+    import ctypes
+    if ctypes.windll.kernel32.GetDriveTypeW(path.anchor) != 3:
+        raise ValueError
+    for parent in [*reversed(path.parents), path]:
+        if parent.lstat().st_file_attributes & stat.FILE_ATTRIBUTE_REPARSE_POINT:
+            raise ValueError
+    resolved = path.resolve(strict=True)
+    if resolved != path or not path.is_dir() or not os.access(path, os.R_OK):
+        raise ValueError
+    for blocked in (PRIVATE, HOME, ROOT, Path.home() / "AppData"):
+        if resolved.is_relative_to(blocked) or blocked.is_relative_to(resolved):
+            raise ValueError
+    return value
+
+
+def folder_request(image):
+    raw = docker("run", "--network", "none", "--read-only", "--user", "10001",
+                 "--cap-drop", "ALL", "--security-opt", "no-new-privileges:true",
+                 *volume(VOLUME, "/source", True), *mount(ROOT / "launcher_backup.py", "/verify.py"),
+                 "--entrypoint", "python", image, "-IB", "/verify.py", "folder")
+    return json.loads(raw)
+
+
+def folder_plan(old_image, state, log, ask):
+    request = folder_request(old_image)
+    if not request:
+        return "", 0
+    path, revision = request
+    try:
+        path = checked_folder(path)
+        if path != state.get("report_dir"):
+            require(ask("Connect report folder?", "Give SecAudit read-only access to this folder and its contents?\n"
+                        + path + "\nThe app container will restart. No files will be imported."),
+                    "Folder connection cancelled. No mount was changed.")
+        return checked_folder(path), 0
+    except (OSError, ValueError):
+        log("Folder unavailable or unsafe. Continuing without report access.")
+        return "", revision
+
+
+def start_main(sha, image, state, log, ask=None):
     old = state["name"]
     old_image = container_id(old)
     docker("volume", "inspect", VOLUME, "--format", "{{.Name}}")
     active = safe_names(running())
     require(not active or active == {old}, "A different app is active. Stop it explicitly first.")
-    if not sha or sha == state["sha"]:
+    folder_path, rejected = folder_plan(old_image, state, log, ask) if ask else ("", 0)
+    changed = (folder_path != state.get("report_dir", "") or rejected != state.get("rejected", 0))
+    if (not sha or sha == state["sha"]) and not changed:
         if not active:
             backup_step(old_image, "check")
             docker("start", old)
         require(ready(8090), "The installed app did not respond on port 8090.")
         return
-    if state["sha"]:
+    if not sha or sha == state["sha"]:
+        sha, image = state["sha"], old_image
+    elif state["sha"]:
         git("merge-base", "--is-ancestor", state["sha"], sha)
     log("Checking for unfinished writes")
     backup_step(old_image, "check")
@@ -261,8 +316,23 @@ def start_main(sha, image, state, log):
             docker("start", old)
             require(ready(8090), "Update blocked. Previous application did not become ready.")
         raise
+    try:
+        return run_candidate(sha, image, old, folder, folder_path, rejected, log)
+    except (Stop, OSError, ValueError):
+        if active and not safe_names(running()) and not state.get("report_dir"):
+            docker("start", old)
+            require(ready(8090), "Previous application did not become ready.")
+        raise Stop("Start failed. Backup retained. Check Docker folder sharing and retry.") from None
+
+
+def run_candidate(sha, image, old, folder, folder_path, rejected, log):
     name = MAIN_PREFIX + sha[:12] + "-" + uuid.uuid4().hex[:8]
     bindings = []
+    if folder_path:
+        bindings += mount(checked_folder(folder_path), "/reports/inbox")
+        bindings += ["-e", "SECAUDIT_REPORT_DIR=" + folder_path]
+    if rejected:
+        bindings += ["-e", "SECAUDIT_REPORT_REJECTED=" + str(rejected)]
     for key in ("password", "session", "token", "fingerprint"):
         source = PRIVATE / ("fingerprint.key" if key == "fingerprint" else key)
         bindings += mount(source, "/run/secrets/" + key)
@@ -275,7 +345,8 @@ def start_main(sha, image, state, log):
         if name in running():
             stop(name)
         raise Stop("New app did not become ready. Previous container and backup retained. Review the database before rollback.")
-    save(dict(name=name, sha=sha, previous=old, backup=folder.name))
+    save(dict(name=name, sha=sha, previous=old, backup=folder.name,
+              report_dir=folder_path, rejected=rejected))
 
 
 def test_branch(sha, image, log):
@@ -341,7 +412,7 @@ def launch(branch, log, ask, offline=False):
     if sha:
         verify_services()
     ensure_stack(log)
-    start_main(sha, image, state, log)
+    start_main(sha, image, state, log, ask)
     version = sha or state["sha"]
     return URL, ("main  " + version[:12]) if version else "Existing installation", None
 

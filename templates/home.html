@@ -37,6 +37,14 @@
 {% for field,label in [('allow','Allowed'),('exclude','Excluded')] %}
 <p class="eyebrow">{{label}}</p><div id="{{field}}List">{% for rule in policy[field] %}<div>{{rule}}</div>{% else %}None{% endfor %}</div>
 {% endfor %}</article>
+<article class="panel report-setup">
+<h2>Report setup</h2>
+<p class="row">Folder <b class="badge {{'medium' if setup.folder=='Unavailable'}}">{{setup.folder}}</b></p>
+<p class="row">Authorization <b class="badge {{'medium' if setup.status!='Authorized'}}">{{setup.status}}</b></p>
+{% if setup.record %}<p>{{setup.record.domain}} · {{setup.record.day}}</p>{% endif %}
+<p>No files are being processed.</p>
+<div class="row"><button id="record-access">Record authorization</button><a href="/settings#report-folder" class="backlink">Settings</a></div>
+</article>
 {% if pending %}<article class="notice"><b>Imports to resolve · {{pending}}</b><p><a class="backlink" href="/history?project={{project.id}}">Review import history</a>. Scope editing is paused.</p></article>{% endif %}</div></section>
 <p class="foot">Coverage counts use saved asset and tool records. Ranges and wildcards are not expanded.</p>
 {% else %}
@@ -66,4 +74,15 @@
 <div role="alert"></div>
 <div class="actions"><button type="button" id="back" class="quiet">Back</button><button id="continue">Next</button></div>
 </form></dialog>
+{% if setup %}
+<dialog id="authorization" aria-labelledby="auth-title">
+<form id="authorize" method="post" data-project="{{project.id}}" data-version="{{setup.version}}">
+<h2 id="auth-title">Record authorization</h2><p>{{project.name}} · Report setup only</p>
+<label>Exact domain<input required name="domain" maxlength="253" autocapitalize="none" autocomplete="off"></label>
+<label>Today's date<input type="date" name="day" required></label>
+<label class="check"><input type="checkbox" name="confirmed" required>{{setup.declaration}}</label>
+<div role="alert"></div>
+<div class="actions"><button class="quiet" type="button" id="cancel-access">Cancel</button><button>Save authorization</button></div>
+</form></dialog>
+{% endif %}
 {% endblock %}

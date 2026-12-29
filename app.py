@@ -20,6 +20,7 @@ from reconcile import install, revisions, inspect
 import evidence as coverage
 import workspace
 import preferences
+import report_setup
 import results
 import activity
 
@@ -82,6 +83,7 @@ def create_app(database, key, password_hash, dojo, fingerprint_key):
         """)
         with db:
             preferences.initialize(db, password_hash)
+            report_setup.initialize(db)
             db.execute("UPDATE uploads SET state='Unconfirmed' WHERE state='Pending'")
             db.execute("CREATE TABLE IF NOT EXISTS local_keys(id INTEGER PRIMARY KEY, check_tag TEXT)")
             tag = fingerprint(fingerprint_key, "key-check", b"v1")
@@ -439,6 +441,7 @@ def create_app(database, key, password_hash, dojo, fingerprint_key):
     results.install(app)
     activity.install(app, dojo)
     preferences.install(app, database)
+    report_setup.install(app)
     return app
 
 

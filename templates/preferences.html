@@ -19,7 +19,18 @@
 {% for t in tests if t.hidden==hidden %}<label class="check"><input type="checkbox" value="{{t.id}}">{{t.name}} · {{'Hidden' if hidden else 'Visible'}}</label>
 {% else %}<p>No {{'hidden' if hidden else 'visible'}} test projects.</p>{% endfor %}
 {% if tests|selectattr('hidden','equalto',hidden)|list %}<button class="quiet">{{'Restore' if hidden else 'Hide'}} selected</button>{% endif %}
-</form>{% endfor %}</section></div>
+</form>{% endfor %}</section>
+<form class="panel" id="report-folder" data-revision="{{folder.revision}}">
+<div class="row"><h2>Report folder</h2><b class="badge {{'medium' if folder.status=='Unavailable'}}">{{folder.status}}</b></div>
+<label>Display name (optional)<input name="name" maxlength="80" value="{{folder.name}}"></label>
+<label>Local folder path<input name="path" maxlength="500" required value="{{folder.path}}" placeholder="D:\AssessmentReports"></label>
+<label>Processing timeout (minutes)<input type="number" name="minutes" min="1" max="1440" required value="{{folder.minutes}}"></label>
+<p>Setup only. No reports are processed or sent. Manual uploads stay available.</p>
+<p>{% if folder.status=='Connected' %}Read-only access verified.
+{% elif folder.status=='Unavailable' %}Folder unavailable. Check the path and permissions, then use Start SecAudit again.
+{% elif preview %}This preview saves paths only. It cannot access host folders.
+{% else %}Use an existing dedicated folder. Start SecAudit checks the path and asks before connecting it. A saved path does not grant access.{% endif %}</p>
+<button>Save settings</button></form></div>
 <form id="change" class="panel"><h2>Change password</h2>
 <p>This signs you out on every device. Use 16 to 256 characters.</p>
 {% for key,label in [('current','Current password'),('new','New password'),('repeat','Repeat new password')] %}

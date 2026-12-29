@@ -2,9 +2,35 @@
 from contextlib import closing
 import hashlib
 import hmac
+import json
+import re
 from pathlib import Path
 import sqlite3
 import sys
+
+
+def report_path(value):
+    """Lexical checks shared by the app and the separately installed launcher."""
+    if (not isinstance(value, str) or not value.isprintable() or len(value) > 500
+            or any(c in value for c in ',*?"<>|') or value != value.strip()):
+        raise ValueError
+    path = value.replace("\\", "/")
+    win = bool(re.match("^[A-Za-z]:/", path))
+    if not win and (not path.startswith("/") or path.startswith("//")):
+        raise ValueError
+    parts = path[3 if win else 1:].removesuffix("/").split("/")
+    denied = {"windows","program files","program files (x86)","programdata","appdata",
+              "system volume information","recovery","$recycle.bin","users default",
+              "secaudit","secrets","docker","etc","root","proc","sys","dev","run","boot",
+              "bin","sbin","var","usr","data","app","mnt","net","media","volumes","opt"}
+    for part in parts:
+        if (not part or part.startswith(".") or part.endswith(".") or ":" in part
+                or part != part.strip() or part.casefold() in denied or "~" in part
+                or re.match(r"(?i)^(con|prn|aux|nul|com\d|lpt\d)(\.|$)", part)):
+            raise ValueError
+    if parts[0].lower() in ("users", "home") and len(parts) <= 2:
+        raise ValueError
+    return (path[:1].upper() + ":/" if win else "/") + "/".join(parts)
 
 
 def require(condition, message):
@@ -84,7 +110,13 @@ if __name__ == "__main__":
     folder = Path("/backup")
     source = Path("/source/settings.db")
     keyfile = Path("/key")
-    if sys.argv[1] == "backup":
+    if sys.argv[1] == "folder":
+        with read_only(source) as db:
+            row = None
+            if db.execute("SELECT 1 FROM sqlite_master WHERE type='table' AND name='report_folder'").fetchone():
+                row = db.execute("SELECT path,revision FROM report_folder WHERE id=1").fetchone()
+            print(json.dumps(row))
+    elif sys.argv[1] == "backup":
         backup(source, keyfile, folder)
     elif sys.argv[1] == "restore":
         rehearse(folder, Path("/tmp/restored.db"))

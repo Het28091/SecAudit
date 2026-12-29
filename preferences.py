@@ -123,9 +123,11 @@ def install(app, database):
 
     @app.get("/settings")
     def settings():
+        import report_setup
         tests = g.db.execute("""SELECT id,name,coalesce(hidden,0) AS hidden FROM projects
             JOIN test_projects t ON t.project=id LEFT JOIN visibility v ON v.project=id ORDER BY name""").fetchall()
         return render_template("preferences.html", view="settings", tests=tests, preview=preview,
+                               folder=report_setup.settings(),
                                version=os.getenv("SECAUDIT_BUILD", "")[:12])
 
     @app.post("/settings/password")

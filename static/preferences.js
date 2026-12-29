@@ -12,6 +12,11 @@ async function updateSetting(path, payload) {
   }
 }
 if (el('health')) {
+  el('report-folder').onsubmit = e => {
+    e.preventDefault();
+    const data = Object.fromEntries(new FormData(e.target));
+    updateSetting('report-folder', {...data, minutes:Number(data.minutes), revision:Number(e.target.dataset.revision)});
+  };
   fetch('/connection').then(r => r.json()).then(s => {
     el('health').textContent = s.connected ? 'DefectDojo · Connected' : 'DefectDojo · Offline. Local reports remain available.';
   }).catch(() => {el('health').textContent='DefectDojo · Connection unknown';});

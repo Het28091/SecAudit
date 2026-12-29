@@ -115,7 +115,9 @@ def install(app):
                                (project["id"],)).fetchone()
             if row:
                 retry = json.loads(row["metadata"])
+        import report_setup
         return render_template("home.html", projects=projects, project=project, retry=retry,
+                               setup=report_setup.project_status(project) if project and request.args.get("view") != "upload" else None,
                                policy=json.loads(project["policy"]) if project else None,
                                **(overview(project["id"]) if project else {}))
 

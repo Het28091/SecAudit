@@ -32,6 +32,23 @@ async function send(path, data, form, button) {
   } finally { button.disabled = false; }
 }
 
+if (el('authorize')) {
+  const form = el('authorize');
+  el('record-access').onclick = () => {
+    form.reset();
+    form.querySelector('[role=alert]').textContent = '';
+    el('authorization').showModal();
+  };
+  el('cancel-access').onclick = () => el('authorization').close();
+  form.onsubmit = e => {
+    e.preventDefault();
+    const payload = Object.fromEntries(new FormData(form));
+    send('/projects/' + form.dataset.project + '/report-authorization',
+      {...payload, confirmed:form.elements.confirmed.checked, version:Number(form.dataset.version),
+       offset:-new Date().getTimezoneOffset()}, form, e.submitter);
+  };
+}
+
 if (el('login')) {
   el('login').onsubmit = event => {
     event.preventDefault();
@@ -43,8 +60,8 @@ if (el('login')) {
 }
 if (el('project')) {
   if (el('switch')) el('switch').onchange = event => location.assign('/?project=' + event.target.value + (el('upload') ? '&view=upload' : ''));
-  const dialog = document.querySelector('dialog');
   const form = el('project');
+  const dialog = form.closest('dialog');
   const rules = text => [...new Set(text.split(/[,\n]/).map(x => x.trim()).filter(Boolean))];
   const policy = () => ({allow:rules(el('allow').value), exclude:rules(el('exclude').value)});
   const original = policy();
