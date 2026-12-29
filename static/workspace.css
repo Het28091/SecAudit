@@ -197,6 +197,8 @@ nav a[aria-current], nav a:hover, nav a:not([aria-current]):hover {
 .report-setup { margin-top:18px }
 .report-setup .row { flex-wrap:wrap }
 .report-setup div.row { margin-top:14px }
+#inbox button, #report-jobs .issue { margin-top:12px }
+#report-jobs .issue>div { width:100% }
 #authorization .check input { flex-shrink:0 }
 .badge.neutral { background: var(--panel); color: var(--ink); border: 1px solid var(--control) }
 .notice, .panel.notice { background: var(--cream); color: var(--warn); border-color: currentColor }

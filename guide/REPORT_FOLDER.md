@@ -1,6 +1,6 @@
-# Local report setup (Phase 6A)
+# Local report folder and background previews
 
-Settings → Report folder stores one local workspace path, an optional name and a timeout in minutes (1–1440, default 120). Use a dedicated folder containing only reports. No files are imported, sent or modified. No background worker runs. Manual uploads work independently.
+Settings → Report folder stores one local workspace path, an optional name and a processing timeout per file in minutes (1–1440, default 120). Use a dedicated folder containing only reports for one project. Saving a path does not start processing. Manual uploads work independently.
 
 ## Windows launcher
 
@@ -25,3 +25,15 @@ The override mounts only the selected host path at /reports/inbox and keeps sett
 ## Authorization record
 
 On a selected project, choose Record authorization. Enter an exact lowercase domain, today's local date and the declaration. SecAudit checks the current project scope including exclusions and records the domain, declaration, date, browser UTC offset, server timestamp and scope revision. A scope change requires a new confirmation and preserves previous records. This is a record of the owner's declaration, not independent proof of ownership. The declaration date is checked at entry. No job, request to the domain or change to the manual upload process is triggered.
+
+## Prepare previews in the background
+
+1. Check that Home shows **Connected** and **Authorized** for the intended project. Select **Watch for new reports** and confirm. Only one project can watch the folder at once. Reports use that project's full scope. Code reports can lack a domain, so keep unrelated files elsewhere.
+2. Place a new report in the top level of the folder. Existing files are skipped when watching starts. A changed file can produce a new job. For reliable delivery write to a temporary .part file, then rename the finished file to a unique name. Two matching observations reduce the chance of reading an unfinished file but cannot prove the writer has finished.
+3. Close the tab if you like. Leave the application running. Return to Home → **Report jobs**. The worker checks about every two seconds between files. The visible job list refreshes about every four seconds. A restart resumes an active watch and retries interrupted local processing. The launcher's ordinary branch preview has no host mount.
+4. Choose **Review preview**. Compare the accepted, excluded and rejected counts and reasons. Only **Confirm** authorizes sending accepted records to DefectDojo. Inventory stays local. Cancel or a five-minute expiry leaves the saved preview available to reopen. Use History for any unconfirmed import. Use manual Upload for prepared retries or repository-root options.
+5. **Stop watching** cancels unfinished jobs and keeps saved previews. An already running parser may finish locally, but its result is ignored. **Discard** invalidates a preview and releases its saved payload. Both actions preserve the original file and job history. Changing scope, replacing authorization or saving folder settings again invalidates previous previews. Restart watching after reviewing the setup and supply a fresh copy if necessary.
+
+**Queued** waits for its turn. **Running** means local processing. **Completed** means a preview was prepared. The linked import status appears separately after confirmation. **Failed** includes unreadable, empty, oversized, unrecognized or entirely excluded reports. Review reasons when available. **Timed out** means the parser exceeded the configured limit. Correct the issue and use a new file name or manual Upload.
+
+The folder is read-only. No scripts are run from it. The worker skips subdirectories, symbolic links, multiply linked files, dotfiles and .tmp, .part and .crdownload endings. Keep the directory at or below 1,000 entries and each report at or below 2,000,000 bytes. If the mount becomes unavailable or exceeds the entry limit, check Home and restart the watch. Jobs store keyed file identifiers, UTC timestamps and sanitized preview data in the local database. Raw files remain under your control. Keep the database and fingerprint key in protected backups. Monitor storage as history accumulates.

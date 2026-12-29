@@ -25,7 +25,7 @@
 <label>Display name (optional)<input name="name" maxlength="80" value="{{folder.name}}"></label>
 <label>Local folder path<input name="path" maxlength="500" required value="{{folder.path}}" placeholder="D:\AssessmentReports"></label>
 <label>Processing timeout (minutes)<input type="number" name="minutes" min="1" max="1440" required value="{{folder.minutes}}"></label>
-<p>Setup only. No reports are processed or sent. Manual uploads stay available.</p>
+<p>Start watching from an authorized project on Home. Each new report needs confirmation before import. Manual uploads stay available.</p>
 <p>{% if folder.status=='Connected' %}Read-only access verified.
 {% elif folder.status=='Unavailable' %}Folder unavailable. Check the path and permissions, then use Start SecAudit again.
 {% elif preview %}This preview saves paths only. It cannot access host folders.

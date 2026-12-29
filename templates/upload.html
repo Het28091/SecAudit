@@ -1,5 +1,5 @@
 <script src="/static/upload.js" defer></script>
-<section id="upload" data-endpoint="{{url_for('upload',pid=project.id,source=retry.get('reimport_of') if retry else none)}}">
+<section id="upload" data-job="{{job or ''}}" data-endpoint="{{url_for('upload',pid=project.id,source=retry.get('reimport_of') if retry else none)}}">
 <div class="row"><div><p class="eyebrow">UPLOAD &nbsp; / &nbsp; {{project.name}}</p>
 <h1 id="headingUpload">Choose a report</h1></div>
 <a class="backlink" href="/?project={{project.id}}">Back to Home</a></div>

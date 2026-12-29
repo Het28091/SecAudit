@@ -32,6 +32,38 @@ async function send(path, data, form, button) {
   } finally { button.disabled = false; }
 }
 
+if (el('inbox')) {
+  const pid = el('inbox').dataset.project;
+  document.addEventListener('click', event => {
+    const button = event.target.closest('[data-operation]');
+    if (!button) return;
+    const action = button.dataset.operation;
+    const question = action === 'start' ?
+      'Watch this folder for this project only? New reports will be previewed locally. Nothing will be sent automatically.' :
+      action === 'stop' ? 'Stop watching and cancel unfinished jobs? Saved previews will remain.' :
+      'Discard this preview? The original file and job history will remain.';
+    if (confirm(question)) send('/projects/'+pid+'/inbox/'+action, {confirm:true}, el('inbox'), button);
+  });
+  async function refreshJobs() {
+    if (!el('inbox').querySelector('[data-operation="stop"]')) return;
+    try {
+      if (!document.hidden && !document.querySelector('dialog[open]')) {
+        const response = await fetch(location.href, {redirect:'error'});
+        if (!response.ok) throw new Error();
+        const doc = new DOMParser().parseFromString(await response.text(), 'text/html');
+        for (const id of ['inbox','job-list']) {
+          const next = doc.getElementById(id), current = el(id);
+          if (next && !current.contains(document.activeElement) && next.innerHTML !== current.innerHTML &&
+              !(id==='inbox' && el('watch-error').textContent))
+            current.replaceChildren(...next.childNodes);
+        }
+      }
+    } catch { /* A disconnected tab will retry. Processing is independent. */ }
+    setTimeout(refreshJobs, 4000);
+  }
+  setTimeout(refreshJobs, 4000);
+}
+
 if (el('authorize')) {
   const form = el('authorize');
   el('record-access').onclick = () => {

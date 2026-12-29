@@ -21,6 +21,7 @@ import evidence as coverage
 import workspace
 import preferences
 import report_setup
+import inbox
 import results
 import activity
 
@@ -84,6 +85,7 @@ def create_app(database, key, password_hash, dojo, fingerprint_key):
         with db:
             preferences.initialize(db, password_hash)
             report_setup.initialize(db)
+            inbox.initialize(db)
             db.execute("UPDATE uploads SET state='Unconfirmed' WHERE state='Pending'")
             db.execute("CREATE TABLE IF NOT EXISTS local_keys(id INTEGER PRIMARY KEY, check_tag TEXT)")
             tag = fingerprint(fingerprint_key, "key-check", b"v1")
@@ -289,6 +291,10 @@ def create_app(database, key, password_hash, dojo, fingerprint_key):
             if retry["sha256"] != digest or original.get("reimport_of") != source:
                 return {"error": "Retry requires the original file, format and source."}, 409
             info["retry_of"] = retry["id"]
+        return issue_preview(pid, row, kind, payload, info, digest, previous, generation, automatic)
+
+    def issue_preview(pid, row, kind, payload, info, digest, previous=None, generation=0,
+                      automatic=True, job=None):
         summary = {k: v for k, v in info.items() if k not in ("record_tags", "observations")}
         summary["counts"] = {"accepted": info["accepted"], "excluded": len(info["excluded"]),
                              "rejected": len(info["rejected"])}
@@ -304,7 +310,7 @@ def create_app(database, key, password_hash, dojo, fingerprint_key):
                 return {"error": "Cancel an outstanding preview or wait for expiry."}, 429
             previews[token] = (session["nonce"], time.monotonic()+300, pid, kind,
                                row["engagement"], payload, info, digest, previous, generation,
-                               row["version"], automatic, timer)
+                               row["version"], automatic, job, timer)
         timer.start()
         return {"preview": token, "expires_in": 300, "project": pid,
                 "engagement": row["engagement"], **summary}
@@ -326,9 +332,11 @@ def create_app(database, key, password_hash, dojo, fingerprint_key):
             entry[-1].cancel()
         if cancel:
             return "", 204
-        _, expiry, pid, kind, engagement, payload, info, digest, previous, known_count, version, automatic, _timer = entry
+        _, expiry, pid, kind, engagement, payload, info, digest, previous, known_count, version, automatic, job, _timer = entry
         if time.monotonic() >= expiry:
             abort(410)
+        if job and not inbox.reviewable(pid, job):
+            return {"error": "The folder preview is no longer current. Check report jobs."}, 409
         if automatic and payload is not None:
             if g.db.execute("SELECT 1 FROM uploads WHERE project=? AND state IN ('Pending','Unconfirmed')",
                             (pid,)).fetchone():
@@ -344,6 +352,8 @@ def create_app(database, key, password_hash, dojo, fingerprint_key):
                 abort(410)
         g.db.execute("BEGIN IMMEDIATE")
         project_row = workspace.lookup(pid)
+        if job and not inbox.reviewable(pid, job):
+            return {"error": "The folder preview is no longer current. Check report jobs."}, 409
         if not project_row or project_row["engagement"] != engagement or project_row["version"] != version:
             return {"error": "Project scope changed. Preview again."}, 409
         info["scope_version"] = version
@@ -369,11 +379,17 @@ def create_app(database, key, password_hash, dojo, fingerprint_key):
             if current != known_count:
                 return {"error": "Baseline changed. Preview again."}, 409
         xml_format = kind in ("nmap", "zap-xml")
-        if "schema" in info:
+        if job or "schema" in info:
             existing = g.db.execute(
-                "SELECT id,test,state FROM uploads WHERE project=? AND sha256=?",
+                "SELECT id,test,state,metadata FROM uploads WHERE project=? AND sha256=?",
                 (pid, digest)).fetchone()
+            if job and existing and existing["state"] == "Inventory":
+                inbox.link(job, existing["id"])
+                g.db.commit()
+                return {"id": existing["id"], "reused": True, **json.loads(existing["metadata"])}
             if existing and existing["state"] == "Imported":
+                if job:
+                    inbox.link(job, existing["id"])
                 g.db.commit()
                 return {"id": existing["id"], "reused": True, "accepted": info["accepted"],
                         "tool": info["tool"], **read(existing["id"])}
@@ -388,6 +404,8 @@ def create_app(database, key, password_hash, dojo, fingerprint_key):
             uid = g.db.execute(
                 "INSERT INTO uploads(project,sha256,metadata,state) VALUES(?,?,?,?)",
                 (pid, digest, json.dumps(info), state)).lastrowid
+            if job:
+                inbox.link(job, uid)
         if state == "Inventory":
             return {"id": uid, "coverage": coverage.summary(info, state), **info}, 201
         test = None
@@ -442,6 +460,7 @@ def create_app(database, key, password_hash, dojo, fingerprint_key):
     activity.install(app, dojo)
     preferences.install(app, database)
     report_setup.install(app)
+    inbox.install(app, issue_preview)
     return app
 
 
@@ -456,10 +475,13 @@ if __name__ == "__main__":
 
     allowed = frozenset(row[4] for row in socket.getaddrinfo(
         "nginx", 8080, type=socket.SOCK_STREAM))
-    server = create_server(create_app("/data/settings.db", secret("session"), secret("password"),
-                     Dojo(secret("token")), bytes.fromhex(secret("fingerprint"))),
+    database = "/data/settings.db"
+    application = create_app(database, secret("session"), secret("password"),
+                             Dojo(secret("token")), bytes.fromhex(secret("fingerprint")))
+    server = create_server(application,
           host="0.0.0.0", port=8090,
           max_request_body_size=2_000_001, inbuf_overflow=2_100_000,
           outbuf_high_watermark=524288, outbuf_overflow=1048576)
     sys.addaudithook(outbound_policy(allowed))
+    inbox.start(application, database)
     server.run()
