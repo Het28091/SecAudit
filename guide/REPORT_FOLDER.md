@@ -24,7 +24,9 @@ The override mounts only the selected host path at /reports/inbox and keeps sett
 
 ## Authorization record
 
-On a selected project, choose Record authorization. Enter an exact lowercase domain, today's local date and the declaration. SecAudit checks the current project scope including exclusions and records the domain, declaration, date, browser UTC offset, server timestamp and scope revision. A scope change requires a new confirmation and preserves previous records. This is a record of the owner's declaration, not independent proof of ownership. The declaration date is checked at entry. No job, request to the domain or change to the manual upload process is triggered.
+On a selected project, choose **Record authorization**. Enter one exact lowercase domain or a single IPv4 or IPv6 address, enter today's local date and confirm the declaration. For a local report, include `127.0.0.1` in project scope before entering it here. An allowed range can cover an individual IP. Exclusions always take priority. URLs, ports, network prefixes, wildcards and IPv6 zone identifiers are invalid in this field.
+
+SecAudit records the domain or normalized IP, declaration, date, browser UTC offset, server timestamp and scope revision. The date is checked at entry. A scope change requires a new confirmation and preserves previous records. This records the owner's declaration without independently proving ownership. Saving it starts no job, contacts no target and leaves manual uploads unchanged.
 
 ## Prepare previews in the background
 

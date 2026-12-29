@@ -88,6 +88,29 @@ class ReportSetup(unittest.TestCase):
             self.assertFalse(db.execute("SELECT * FROM uploads").fetchall())
         self.assertFalse(self.dest.mock_calls)
 
+    def test_exact_address_authorization(self):
+        policy = dict(version=0, allow=["127.0.0.1", "192.0.2.0/24", "2001:db8::/32"],
+                      exclude=["192.0.2.8", "2001:db8:1::/48"])
+        self.assertEqual(self.post("/projects/1/scope", policy).status_code, 200)
+        data = dict(self.auth, domain="127.0.0.1", version=1)
+        for update in (dict(confirmed=False), dict(confirmed=1), dict(day="1999-01-01"), dict(version=0)):
+            self.assertEqual(self.post(AUTH, {**data, **update}).status_code, 409)
+        for target in ("127.0.0.2", "192.0.2.8", "2001:db8:1::a", "::ffff:127.0.0.1",
+                       "127.0.0.1/32", "192.0.2.0/24", "2001:db8::1/128", "127.0.0.1:80",
+                       "[2001:db8::1]", "2001:db8::1%eth0", "127.000.0.1", "127.1",
+                       "http://127.0.0.1", "127.0.0.1 ", 2130706433, None):
+            with self.subTest(target=target):
+                self.assertEqual(self.post(AUTH, dict(data, domain=target)).status_code, 409)
+        for target in ("127.0.0.1", "192.0.2.9", "2001:0DB8:0:0:0:0:0:1"):
+            self.assertEqual(self.post(AUTH, dict(data, domain=target)).status_code, 200)
+            self.assertIn(b"Authorized", self.client.get("/?project=1", base_url=BASE).data)
+        with closing(sqlite3.connect(self.db)) as db:
+            rows = db.execute("SELECT domain,declaration FROM report_authorizations ORDER BY id").fetchall()
+            self.assertEqual(rows, [(x, DECLARATION) for x in ("127.0.0.1", "192.0.2.9", "2001:db8::1")])
+        self.assertEqual(self.post("/projects/1/scope", dict(version=1, allow=["127.0.0.1"])).status_code, 200)
+        self.assertIn(b"Review required", self.client.get("/?project=1", base_url=BASE).data)
+        self.assertFalse(self.dest.mock_calls)
+
     def test_setup_requires_owner(self):
         self.post("/logout", {})
         for url, data in [(AUTH,self.auth),(SAVE,self.data)]:

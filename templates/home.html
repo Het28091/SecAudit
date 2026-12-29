@@ -109,7 +109,8 @@
 <dialog id="authorization" aria-labelledby="auth-title">
 <form id="authorize" method="post" data-project="{{project.id}}" data-version="{{setup.version}}">
 <h2 id="auth-title">Record authorization</h2><p>{{project.name}} · Report setup only</p>
-<label>Exact domain<input required name="domain" maxlength="253" autocapitalize="none" autocomplete="off"></label>
+<label>Exact domain or IP address<input required name="domain" maxlength="253" autocapitalize="none" autocomplete="off"></label>
+<small>Enter one lowercase domain, IPv4 or IPv6 address. Leave out ports, ranges and wildcards.</small>
 <label>Today's date<input type="date" name="day" required></label>
 <label class="check"><input type="checkbox" name="confirmed" required>{{setup.declaration}}</label>
 <div role="alert"></div>

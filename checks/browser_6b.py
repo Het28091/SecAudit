@@ -29,18 +29,29 @@ def exercise(browser, folder, password, dest):
     expect(page.locator("#new")).to_be_visible()
     day = datetime.now(timezone.utc).date().isoformat()
     for path, body in [
-        ("/projects", PROJECT),
+        ("/projects", {**PROJECT, "allow": ["127.0.0.1"]}),
         ("/settings/report-folder", dict(path="D:/Reports", minutes=1, revision=0)),
-        ("/projects/1/report-authorization", dict(day=day, domain="web.example.test",
-                                                confirmed=True, offset=0, version=0)),
     ]:
         assert page.request.post(BASE+path, headers=HEADERS, data=body).ok
     page.goto(BASE+"/?project=1")
+    page.click("#record-access")
+    target = page.get_by_label("Exact domain or IP address")
+    target.fill("192.0.2.8")
+    page.fill("#authorize [name=day]", day)
+    page.check("#authorize [name=confirmed]")
+    save = page.get_by_role("button", name="Save authorization")
+    save.click()
+    expect(page.locator("#authorize [role=alert]")).to_contain_text("Explicit exclusion")
+    target.fill("127.0.0.1")
+    save.click()
+    expect(page.locator("#authorize")).to_be_hidden()
     page.on("dialog", lambda dialog: dialog.accept())
     page.click("[data-operation=start]")
     expect(page.locator("[data-operation=stop]")).to_be_visible()
     page.close()
-    (folder/"sample.xml").write_bytes(XML)
+    report = XML.replace(b"192.0.2.1", b"127.0.0.1").replace(
+        b'name="web.example.test"', b'type="PTR" name="localhost"')
+    (folder/"sample.xml").write_bytes(report)
     page = ctx.new_page()
     page.goto(BASE+"/?project=1")
     expect(page.locator("#report-jobs")).to_contain_text("Completed", timeout=14000)
@@ -57,7 +68,7 @@ def exercise(browser, folder, password, dest):
     assert len(dest.sent) == 1 and b"SECRET" not in dest.sent[0]
     page.goto(BASE+"/?project=1")
     expect(page.locator("#report-jobs")).to_contain_text("Imported")
-    assert (folder/"sample.xml").read_bytes() == XML
+    assert (folder/"sample.xml").read_bytes() == report
     print(browser.version, "PASS, 0 destination calls before confirmation, 1 synthetic write after")
 
 

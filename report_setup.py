@@ -1,5 +1,6 @@
 """Phase 6A. Configuration only. Never open report files or contact a destination."""
 import json
+from ipaddress import ip_address
 import os
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
@@ -8,7 +9,7 @@ from policy import Scope, domain
 from workspace import lookup
 from launcher_backup import report_path
 
-DECLARATION = "I own this domain or have written authorization to test it"
+DECLARATION = "I own this domain or IP address or have written authorization to test it"
 INBOX = Path("/reports/inbox")
 
 
@@ -57,15 +58,32 @@ def settings():
     return dict(**config, status=state)
 
 
+def exact_target(value):
+    """Keep IP objects for Scope.matches. The existing domain column stores text."""
+    if not isinstance(value, str) or "%" in value:
+        raise ValueError
+    try:
+        return ip_address(value)
+    except ValueError:
+        if domain(value) != value:
+            raise ValueError
+        return value
+
+
 def project_status(project):
     record = g.db.execute("""SELECT * FROM report_authorizations WHERE project=?
         ORDER BY id DESC LIMIT 1""", (project["id"],)).fetchone()
     state = "Needed"
     if record:
         state = "Review required"
-        if (record["scope_version"] == project["version"] and
-                not Scope(**json.loads(project["policy"])).reason([record["domain"]])):
-            state = "Authorized"
+        if record["scope_version"] == project["version"]:
+            try:
+                target = exact_target(record["domain"])
+            except ValueError:
+                pass  # Leave malformed records pending owner review.
+            else:
+                if not Scope(**json.loads(project["policy"])).reason([target]):
+                    state = "Authorized"
     return dict(folder=settings()["status"], record=record, status=state,
                 declaration=DECLARATION, version=project["version"])
 
@@ -107,11 +125,9 @@ def install(app):
         if body.get("day") != today:
             return {"error": "Enter today's date on this computer."}, 409
         try:
-            host = domain(body.get("domain"))
-            if host != body["domain"]:
-                raise ValueError
+            host = exact_target(body.get("domain"))
         except ValueError:
-            return {"error": "Type an exact lowercase domain without a URL or wildcard."}, 409
+            return {"error": "Enter one lowercase domain or exact IP address. Omit URLs, ports, wildcards and ranges."}, 409
         with g.db:
             g.db.execute("BEGIN IMMEDIATE")
             project = lookup(pid)
@@ -121,8 +137,8 @@ def install(app):
                 return {"error": "Scope changed. Reload and review it."}, 409
             reason = Scope(**json.loads(project["policy"])).reason([host])
             if reason:
-                return {"error": reason + ". Choose an allowed domain."}, 409
+                return {"error": reason + ". Choose an allowed domain or IP address."}, 409
             g.db.execute("""INSERT INTO report_authorizations
                 (project,domain,scope_version,declaration,day,offset_minutes)
-                VALUES(?,?,?,?,?,?)""", (pid, host, project["version"], DECLARATION, today, offset))
+                VALUES(?,?,?,?,?,?)""", (pid, str(host), project["version"], DECLARATION, today, offset))
         return {"id": pid}
