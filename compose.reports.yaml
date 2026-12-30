@@ -1,0 +1,12 @@
+# Optional override. Use a dedicated, existing local directory.
+services:
+  app:
+    environment:
+      SECAUDIT_REPORT_DIR: ${SECAUDIT_REPORT_DIR:?Set the local report folder}
+    volumes:
+      - type: bind
+        source: ${SECAUDIT_REPORT_DIR:?Set the local report folder}
+        target: /reports/inbox
+        read_only: true
+        bind:
+          create_host_path: false

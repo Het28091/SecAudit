@@ -30,7 +30,8 @@
   function expire() {
     release();
     text('remaining','');
-    issue('This preview expired. Choose the file again to review it. Nothing was sent.');
+    issue(job ? 'This preview expired. Reopen the report job from Home. Nothing was sent.' :
+      'This preview expired. Choose the file again to review it. Nothing was sent.');
   }
   function tick() {
     const left = Math.ceil((deadline - Date.now())/1000);
@@ -137,7 +138,24 @@
   el('drop').ondragover=e=>{e.preventDefault();el('drop').classList.add('drag');};
   el('drop').ondragleave=()=>el('drop').classList.remove('drag');
   el('drop').ondrop=e=>{e.preventDefault(); el('drop').classList.remove('drag'); preview(e.dataTransfer.files);};
-  el('cancel').onclick=()=>{release();location.reload();};
+  const job=el('upload').dataset.job;
+  el('cancel').onclick=()=>{
+    release();
+    if (job) location.assign('/?project='+el('project').dataset.id+'#report-jobs');
+    else location.reload();
+  };
+  if (job) {
+    el('drop').hidden=true;
+    el('guide').hidden=true;
+    lock(true);
+    text('status','Opening local preview…');
+    post('/projects/'+el('project').dataset.id+'/inbox/'+job+'/preview',{}).then(async response=>{
+      const data=await response.json().catch(()=>({}));
+      text('status','Local preview · Job #'+job);
+      if (data.counts) review(data);
+      if (!response.ok) issue(data.error || (data.counts ? 'No accepted records.' : 'Preview unavailable. Return to Home.'));
+    }).catch(()=>issue('Could not open the local preview.')).finally(()=>lock(false));
+  }
   window.addEventListener('pagehide',release);
   el('confirm').onclick=async()=>{
     if (!token || busy) return;

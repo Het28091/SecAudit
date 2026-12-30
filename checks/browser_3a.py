@@ -113,7 +113,7 @@ def exercise(page, output, password, db):
     page.fill("#allow","invalid")
     button("Review changes")
     button("Save changes")
-    expect(page.locator("dialog [role=alert]")).to_contain_text("valid domains")
+    expect(page.locator("#project [role=alert]")).to_contain_text("valid domains")
     button("Cancel")
     assert theme("Light") == light
     button("+ New project")

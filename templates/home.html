@@ -37,8 +37,47 @@
 {% for field,label in [('allow','Allowed'),('exclude','Excluded')] %}
 <p class="eyebrow">{{label}}</p><div id="{{field}}List">{% for rule in policy[field] %}<div>{{rule}}</div>{% else %}None{% endfor %}</div>
 {% endfor %}</article>
+<article class="panel report-setup">
+<h2>Report setup</h2>
+<p class="row">Folder <b class="badge {{'medium' if setup.folder=='Unavailable'}}">{{setup.folder}}</b></p>
+<p class="row">Authorization <b class="badge {{'medium' if setup.status!='Authorized'}}">{{setup.status}}</b></p>
+{% if setup.record %}<p>{{setup.record.domain}} · {{setup.record.day}}</p>{% endif %}
+<div id="inbox" data-project="{{project.id}}">
+<div role="alert" id="watch-error"></div>
+<p role="status">{{inbox.watch.message if inbox.watch else 'No files are being processed.'}}</p>
+{% if inbox.watch and inbox.watch.active %}
+<button data-operation="stop">Stop watching</button>
+{% elif setup.folder=='Connected' and setup.status=='Authorized' %}
+<p>Only new files will be checked. Review each preview before importing.</p>
+<button data-operation="start">Watch for new reports</button>
+{% endif %}
+{% if inbox.jobs %}<p><a class="backlink" href="#report-jobs">Report jobs · {{inbox.jobs[0].state}}</a></p>{% endif %}
+</div>
+<div class="row"><button id="record-access">Record authorization</button><a href="/settings#report-folder" class="backlink">Settings</a></div>
+</article>
 {% if pending %}<article class="notice"><b>Imports to resolve · {{pending}}</b><p><a class="backlink" href="/history?project={{project.id}}">Review import history</a>. Scope editing is paused.</p></article>{% endif %}</div></section>
 <p class="foot">Coverage counts use saved asset and tool records. Ranges and wildcards are not expanded.</p>
+<div id="job-list">
+{% if inbox.jobs %}
+<section class="panel report-setup" id="report-jobs">
+<h2>Report jobs</h2>
+<p>Page {{inbox.page}} · UTC. Completed means the local preview was prepared.</p>
+{% if inbox.page > 1 %}<a class="backlink" href="/?project={{project.id}}&amp;jobs_page={{inbox.page-1}}#report-jobs">Newer jobs</a>{% endif %}
+{% if inbox.older %}<a class="backlink" href="/?project={{project.id}}&amp;jobs_page={{inbox.page+1}}#report-jobs">Older jobs</a>{% endif %}
+{% for j in inbox.jobs %}
+<article class="issue"><div>
+<b>Job #{{j.id}} · {{j.state}}{{' · ' ~ j.kind if j.kind}}</b>
+<small>Queued {{j.queued}}{{' · Started ' ~ j.started if j.started}}{{' · Ended ' ~ j.ended if j.ended}}</small>
+{% if j.reviewed %}<p>{{j.accepted}} accepted · {{j.excluded}} excluded · {{j.rejected}} rejected</p>{% endif %}
+{% if j.upload %}<p><a class="backlink" href="/history?project={{project.id}}&amp;upload={{j.upload}}">{{j.outcome}} · Import #{{j.upload}}</a></p>
+{% elif j.discarded %}<p>Discarded · File retained</p>
+{% else %}<p>{{j.message}}</p>
+{% if j.ended %}<div class="row">
+{% if j.reviewed %}<a class="backlink" href="/?project={{project.id}}&amp;view=upload&amp;job={{j.id}}">Review preview</a>{% endif %}
+<button class="quiet" data-operation="{{j.id}}/discard">Discard</button></div>{% endif %}
+{% endif %}</div></article>
+{% endfor %}</section>
+{% endif %}</div>
 {% else %}
 <article class="panel empty"><h2>Create your first project</h2><p>Start with an existing report. A website link alone cannot create findings.</p>
 <ol><li>Choose <b>+ New project</b> and enter the domains or IPs that belong here.</li>
@@ -66,4 +105,16 @@
 <div role="alert"></div>
 <div class="actions"><button type="button" id="back" class="quiet">Back</button><button id="continue">Next</button></div>
 </form></dialog>
+{% if setup %}
+<dialog id="authorization" aria-labelledby="auth-title">
+<form id="authorize" method="post" data-project="{{project.id}}" data-version="{{setup.version}}">
+<h2 id="auth-title">Record authorization</h2><p>{{project.name}} · Report setup only</p>
+<label>Exact domain or IP address<input required name="domain" maxlength="253" autocapitalize="none" autocomplete="off"></label>
+<small>Enter one lowercase domain, IPv4 or IPv6 address. Leave out ports, ranges and wildcards.</small>
+<label>Today's date<input type="date" name="day" required></label>
+<label class="check"><input type="checkbox" name="confirmed" required>{{setup.declaration}}</label>
+<div role="alert"></div>
+<div class="actions"><button class="quiet" type="button" id="cancel-access">Cancel</button><button>Save authorization</button></div>
+</form></dialog>
+{% endif %}
 {% endblock %}
